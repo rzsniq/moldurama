@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-title Moldura em Lote
+title Moldurama
 
 set "PY="
 py -3.12 --version >nul 2>nul

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Moldura em Lote - macOS / Linux
+# Moldurama - macOS / Linux
 cd "$(dirname "$0")"
 command -v python3 >/dev/null || { echo "Instale o Python 3 (python3) e tente de novo."; exit 1; }
 if [ ! -x .venv/bin/python ]; then

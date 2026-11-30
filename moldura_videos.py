@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-VERSAO = "1.1"
+VERSAO = "1.0"
 PASTA_PADRAO = str(Path.home() / "Videos")
 NOME_PASTA_SAIDA = "COM MOLDURA"
 EXTENSOES = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".3gp",
@@ -760,7 +760,7 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
             arq_log.flush()
 
     try:
-        log2(f"=== Moldura em Lote {VERSAO} - {time.strftime('%d/%m/%Y %H:%M')} ===")
+        log2(f"=== Moldurama {VERSAO} - {time.strftime('%d/%m/%Y %H:%M')} ===")
         ff, caps = escolher_ffmpeg(cfg.legenda)
         log2(f"FFmpeg {caps['versao']} ({ff})")
         gpu = detectar_gpu(ff, caps, log2) if cfg.gpu else None
@@ -946,7 +946,7 @@ def abrir_gui(cfg0: Config):
         pass
 
     root = tk.Tk()
-    root.title("Moldura em Lote")
+    root.title(f"Moldurama {VERSAO}")
     root.geometry("900x840")
     root.minsize(780, 700)
 
@@ -1066,7 +1066,7 @@ def abrir_gui(cfg0: Config):
     def abrir_saida():
         pasta = v_saida.get().strip() or os.path.join(v_entrada.get(), NOME_PASTA_SAIDA)
         if not os.path.isdir(pasta):
-            messagebox.showinfo("Moldura em Lote", "A pasta de saída ainda não existe.")
+            messagebox.showinfo("Moldurama", "A pasta de saída ainda não existe.")
             return
         try:
             if os.name == "nt":
@@ -1076,7 +1076,7 @@ def abrir_gui(cfg0: Config):
             else:
                 subprocess.Popen(["xdg-open", pasta])
         except Exception as e:
-            messagebox.showerror("Moldura em Lote", str(e))
+            messagebox.showerror("Moldurama", str(e))
 
     def perguntar_existentes(nomes):
         """Janela: o que fazer com os videos ja editados. Roda na thread da janela."""
@@ -1105,7 +1105,7 @@ def abrir_gui(cfg0: Config):
         def escolher(acao):
             sel = [nomes[i] for i in lista.curselection()]
             if acao == "selecionados" and not sel:
-                messagebox.showinfo("Moldura em Lote", "Selecione na lista pelo menos um vídeo para refazer.")
+                messagebox.showinfo("Moldurama", "Selecione na lista pelo menos um vídeo para refazer.")
                 return
             res["acao"], res["sel"] = acao, sel
             dlg.destroy()
@@ -1217,12 +1217,12 @@ def abrir_gui(cfg0: Config):
                         msg += f"\nAinda faltam {r.restantes} vídeos - clique em Iniciar de novo para o próximo lote."
                     if r.cancelado:
                         msg = "Cancelado.\n" + msg
-                    messagebox.showinfo("Moldura em Lote", msg)
+                    messagebox.showinfo("Moldurama", msg)
                 elif tipo == "erro":
                     estado_t["ativo"] = False
                     fim_execucao()
                     escreve("ERRO: " + item[1])
-                    messagebox.showerror("Moldura em Lote", item[1])
+                    messagebox.showerror("Moldurama", item[1])
         except queue.Empty:
             pass
         except Exception as e:  # nunca deixa a janela parar de atualizar
@@ -1237,7 +1237,7 @@ def abrir_gui(cfg0: Config):
 
     def fechar():
         if btn_ini["state"] == "disabled":
-            if not messagebox.askyesno("Moldura em Lote", "Ainda está processando. Parar e sair?"):
+            if not messagebox.askyesno("Moldurama", "Ainda está processando. Parar e sair?"):
                 return
             cancel.set()
         root.destroy()
@@ -1246,7 +1246,7 @@ def abrir_gui(cfg0: Config):
     btn_par.configure(command=parar)
     btn_abrir.configure(command=abrir_saida)
     root.protocol("WM_DELETE_WINDOW", fechar)
-    escreve(f"Moldura em Lote {VERSAO}. Escolha as pastas e clique em Iniciar.")
+    escreve(f"Moldurama {VERSAO}. Escolha as pastas e clique em Iniciar.")
     root.after(150, ciclo)
     root.mainloop()
 
@@ -1277,7 +1277,7 @@ def decidir_texto(nomes: List[str]):
 
 
 def modo_texto(cfg: Config):
-    print("Moldura em Lote - modo texto (a janela grafica nao esta disponivel neste computador)")
+    print("Moldurama - modo texto (a janela grafica nao esta disponivel neste computador)")
     cfg.entrada = _perguntar("Pasta dos videos", cfg.entrada).strip('"')
     cfg.limite = int(_perguntar("Quantos videos nesta execucao (max 500)", str(cfg.limite)))
     cfg.legenda = _perguntar("Adicionar legenda em portugues? (s/n)", "n").lower().startswith("s")

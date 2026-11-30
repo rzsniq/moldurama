@@ -1,10 +1,10 @@
-# Moldura em Lote
+# Moldurama
 
 Coloque vídeos em uma moldura PNG e exporte em lote no formato vertical 9:16. O programa processa até 500 vídeos por execução, aceita molduras personalizadas e pode gerar legendas em português do Brasil.
 
 ## Baixar para Windows
 
-1. [Baixe o executável para Windows 64 bits](https://github.com/rzsniq/moldura-em-lote/releases/latest/download/Moldura-em-Lote-Windows-x64.exe).
+1. [Baixe o executável para Windows 64 bits](https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe).
 2. Abra o arquivo com dois cliques. O executável inclui o Python e o FFmpeg.
 3. Escolha a pasta de entrada. Use a moldura de exemplo incluída ou selecione um PNG com uma janela transparente.
 4. Clique em **Iniciar**. Por padrão, o programa salva os resultados na subpasta `COM MOLDURA`.
@@ -29,7 +29,7 @@ Em um Windows x64 com Python 3.12, execute:
 ```powershell
 py -3.12 -m venv .venv-build
 .\.venv-build\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv-build\Scripts\python.exe -m PyInstaller Moldura-em-Lote.spec
+.\.venv-build\Scripts\python.exe -m PyInstaller Moldurama.spec
 ```
 
 O executável estará na pasta `dist`.

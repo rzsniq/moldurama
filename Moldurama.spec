@@ -21,7 +21,7 @@ exe = EXE(
     analysis.binaries,
     analysis.datas,
     [],
-    name="Moldura-em-Lote-Windows-x64",
+    name="Moldurama-Windows-x64",
     console=False,
     upx=False,
 )
