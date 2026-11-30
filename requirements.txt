@@ -1,0 +1,5 @@
+pillow
+numpy
+imageio-ffmpeg
+faster-whisper
+av<19  # faster-whisper 1.2.1 usa metadata_errors no PyAV
