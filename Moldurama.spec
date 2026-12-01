@@ -8,6 +8,8 @@ analysis = Analysis(
     binaries=collect_dynamic_libs("ctranslate2"),
     datas=[
         (str(root / "moldura.png"), "."),
+        (str(root / "moldurama.ico"), "."),
+        (str(root / "temas"), "temas"),
         (str(root / "LICENSE"), "."),
         (str(root / "TERCEIROS.md"), "."),
         *collect_data_files("faster_whisper"),
@@ -22,6 +24,7 @@ exe = EXE(
     analysis.datas,
     [],
     name="Moldurama-Windows-x64",
+    icon=str(root / "moldurama.ico"),
     console=False,
     upx=False,
 )

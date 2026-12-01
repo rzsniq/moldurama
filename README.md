@@ -11,6 +11,18 @@ Coloque vídeos em uma moldura PNG e exporte em lote no formato vertical 9:16. O
 
 Para gerar legendas, marque a opção na interface. O modelo Whisper selecionado é baixado na primeira vez em que é usado. A transcrição é feita localmente.
 
+Use o seletor **Tema** no topo para mudar a aparência do aplicativo. No Windows 11, o tema também colore a barra de título. A escolha é lembrada na próxima abertura. A moldura do vídeo é escolhida no campo **Moldura (PNG)**.
+
+A cada três lotes concluídos com pelo menos um vídeo exportado, o aplicativo abre o Instagram do autor no navegador padrão. Lotes cancelados ou sem exportações ficam fora da contagem.
+
+## Menu Ferramentas
+
+- **Prévia e ajuste de posição e zoom** gera um clipe de até cinco segundos e permite salvar o enquadramento de cada vídeo.
+- **Presets** guarda e recupera configurações de exportação e legenda.
+- **Editor de legendas** permite gerar uma transcrição, editar o texto e os tempos no formato SRT e ajustar a fonte, cor e posição da legenda gravada no vídeo.
+- **Fila de vídeos** acompanha o status durante o lote e permite repetir apenas os vídeos com falha.
+- **Exportar também em SRT** salva um arquivo de legenda ao lado do MP4 quando houver trechos disponíveis.
+
 ## Rodar pelo código-fonte
 
 Use Python 3.12 com Tkinter. Na pasta do projeto, execute:
@@ -36,4 +48,4 @@ O executável estará na pasta `dist`.
 
 ## Créditos e licença
 
-Créditos: **@116matheus**. O código do projeto e a moldura de exemplo estão sob a [licença MIT](LICENSE). As dependências mantêm suas respectivas licenças. [Avisos de terceiros](TERCEIROS.md).
+Créditos: **@116matheus**. O código do projeto, o ícone do aplicativo e a moldura de exemplo estão sob a [licença MIT](LICENSE). As imagens dos temas e as dependências mantêm os direitos e as licenças de seus respectivos titulares. [Avisos de terceiros](TERCEIROS.md).
