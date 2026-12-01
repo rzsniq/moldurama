@@ -1,31 +1,112 @@
-# Moldurama
+<p align="center">
+  <img src="docs/imagens/icone.png" alt="Ícone do Moldurama" width="88">
+</p>
 
-Coloque vídeos em uma moldura PNG e exporte em lote no formato vertical 9:16. O programa processa até 500 vídeos por execução, aceita molduras personalizadas e pode gerar legendas em português do Brasil.
+<h1 align="center">Moldurama</h1>
 
-## Baixar para Windows
+<p align="center">Emoldure vídeos em lote e exporte em 9:16 com legendas em português.</p>
 
-1. [Baixe o executável para Windows 64 bits](https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe).
-2. Abra o arquivo com dois cliques. O executável inclui o Python e o FFmpeg.
-3. Escolha a pasta de entrada. Use a moldura de exemplo incluída ou selecione um PNG com uma janela transparente.
-4. Clique em **Iniciar**. Por padrão, o programa salva os resultados na subpasta `COM MOLDURA`.
+<p align="center">
+  <a href="https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe"><strong>Baixar para Windows 64 bits</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/rzsniq/moldurama/releases/tag/v1.0">Release 1.0</a>
+  &nbsp;·&nbsp;
+  <a href="LICENSE">Licença MIT</a>
+</p>
 
-Para gerar legendas, marque a opção na interface. O modelo Whisper selecionado é baixado na primeira vez em que é usado. A transcrição é feita localmente.
+<p align="center">
+  <a href="docs/imagens/exportacao.png"><img src="docs/imagens/exportacao.png" alt="Moldurama no tema Futurista, exportando um lote de vídeos com as barras de progresso preenchidas" width="900"></a>
+</p>
 
-Use o seletor **Tema** no topo para mudar a aparência do aplicativo. No Windows 11, o tema também colore a barra de título. A escolha é lembrada na próxima abertura. A moldura do vídeo é escolhida no campo **Moldura (PNG)**.
+<p align="center"><em>Exportação em andamento com vídeos de demonstração.</em></p>
 
-A cada três lotes concluídos com pelo menos um vídeo exportado, o aplicativo abre o Instagram do autor no navegador padrão. Lotes cancelados ou sem exportações ficam fora da contagem.
+## Do enquadramento à exportação
 
-## Menu Ferramentas
+Escolha uma pasta com vídeos, aplique uma moldura PNG e exporte até **500 vídeos por lote**. Use a moldura de exemplo ou carregue uma própria com uma área transparente. O Moldurama exporta MP4 vertical em **1080 × 1920**, **1440 × 2560** ou **2160 × 3840**.
 
-- **Prévia e ajuste de posição e zoom** gera um clipe de até cinco segundos e permite salvar o enquadramento de cada vídeo.
-- **Presets** guarda e recupera configurações de exportação e legenda.
-- **Editor de legendas** permite gerar uma transcrição, editar o texto e os tempos no formato SRT e ajustar a fonte, cor e posição da legenda gravada no vídeo.
-- **Fila de vídeos** acompanha o status durante o lote e permite repetir apenas os vídeos com falha.
-- **Exportar também em SRT** salva um arquivo de legenda ao lado do MP4 quando houver trechos disponíveis.
+<table>
+  <tr>
+    <th width="50%">Prévia e enquadramento</th>
+    <th width="50%">Fila de vídeos</th>
+  </tr>
+  <tr>
+    <td valign="top">
+      <a href="docs/imagens/previa.png"><img src="docs/imagens/previa.png" alt="Prévia de um vídeo emoldurado, ao lado dos controles de zoom e posição" width="440"></a>
+    </td>
+    <td valign="top">
+      <a href="docs/imagens/fila.png"><img src="docs/imagens/fila.png" alt="Fila durante a exportação, com vídeos concluído, em processamento e pendente" width="440"></a>
+    </td>
+  </tr>
+  <tr>
+    <td>Gere um clipe de até cinco segundos e salve o zoom e a posição de cada vídeo.</td>
+    <td>Acompanhe o andamento e repita só os vídeos com falha.</td>
+  </tr>
+</table>
+
+- **Legendas** — gere uma transcrição em português do Brasil, revise o texto e os tempos, ajuste fonte, cor e posição, ou salve um arquivo SRT separado.
+- **Presets** — salve as configurações de moldura, enquadramento e legenda para reutilizar em outros lotes.
+- **Nove temas** — personalize a interface e o log. No Windows 11, o tema também colore a barra de título.
+
+## Galeria de temas
+
+Veja os nove temas durante um lote de demonstração. Clique em uma imagem para ampliar.
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <strong>Padrão</strong><br>
+      <a href="docs/imagens/tema-padrao.png"><img src="docs/imagens/tema-padrao.png" alt="Moldurama exportando vídeos no tema Padrão" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Windows XP</strong><br>
+      <a href="docs/imagens/tema-windows-xp.png"><img src="docs/imagens/tema-windows-xp.png" alt="Moldurama exportando vídeos no tema Windows XP" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Futurista</strong><br>
+      <a href="docs/imagens/exportacao.png"><img src="docs/imagens/exportacao.png" alt="Moldurama exportando vídeos no tema Futurista" width="290"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <strong>Super Irmã Dora</strong><br>
+      <a href="docs/imagens/tema-super-irma-dora.png"><img src="docs/imagens/tema-super-irma-dora.png" alt="Moldurama exportando vídeos no tema Super Irmã Dora" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Irmã Dora</strong><br>
+      <a href="docs/imagens/tema-irma-dora.png"><img src="docs/imagens/tema-irma-dora.png" alt="Moldurama exportando vídeos no tema Irmã Dora" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Galo Cego</strong><br>
+      <a href="docs/imagens/tema-galo-cego.png"><img src="docs/imagens/tema-galo-cego.png" alt="Moldurama exportando vídeos no tema Galo Cego" width="290"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <strong>Lula</strong><br>
+      <a href="docs/imagens/tema-lula.png"><img src="docs/imagens/tema-lula.png" alt="Moldurama exportando vídeos no tema Lula" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Mito</strong><br>
+      <a href="docs/imagens/tema-mito.png"><img src="docs/imagens/tema-mito.png" alt="Moldurama exportando vídeos no tema Mito" width="290"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Siqueira Jr.</strong><br>
+      <a href="docs/imagens/tema-siqueira-jr.png"><img src="docs/imagens/tema-siqueira-jr.png" alt="Moldurama exportando vídeos no tema Siqueira Jr." width="290"></a>
+    </td>
+  </tr>
+</table>
+
+## Comece em três passos
+
+1. [Baixe o executável para Windows 64 bits](https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe) e abra com dois cliques. Ele já inclui Python e FFmpeg.
+2. Escolha a pasta de entrada e a moldura. Abra **Ferramentas** para conferir uma prévia, se quiser.
+3. Clique em **Iniciar**. Por padrão, os MP4 ficam na subpasta **COM MOLDURA**.
+
+O modelo Whisper é baixado na primeira vez que você gera legendas. A transcrição roda no seu computador. Depois do resumo de cada terceiro lote concluído com exportações, o app abre o Instagram do autor no navegador padrão.
 
 ## Rodar pelo código-fonte
 
-Use Python 3.12 com Tkinter. Na pasta do projeto, execute:
+Use Python 3.12 com Tkinter e execute na pasta do projeto.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -34,9 +115,10 @@ python moldura_videos.py
 
 Na linha de comando, use `python moldura_videos.py --ajuda` para ver as opções.
 
-## Gerar o executável
+<details>
+<summary>Gerar o executável para Windows</summary>
 
-Em um Windows x64 com Python 3.12, execute:
+Em um Windows x64 com Python 3.12, execute os comandos abaixo. O arquivo será criado na pasta `dist`.
 
 ```powershell
 py -3.12 -m venv .venv-build
@@ -44,8 +126,8 @@ py -3.12 -m venv .venv-build
 .\.venv-build\Scripts\python.exe -m PyInstaller Moldurama.spec
 ```
 
-O executável estará na pasta `dist`.
+</details>
 
 ## Créditos e licença
 
-Créditos: **@116matheus**. O código do projeto, o ícone do aplicativo e a moldura de exemplo estão sob a [licença MIT](LICENSE). As imagens dos temas e as dependências mantêm os direitos e as licenças de seus respectivos titulares. [Avisos de terceiros](TERCEIROS.md).
+Projeto de **@116matheus**. O código, o ícone e a moldura de exemplo estão sob a [licença MIT](LICENSE). As imagens dos temas e as dependências mantêm os direitos e as licenças de seus respectivos titulares. [Instagram do autor](https://www.instagram.com/116matheus/) · [Avisos de terceiros](TERCEIROS.md)
