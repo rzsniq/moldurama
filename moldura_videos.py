@@ -5,7 +5,7 @@ MOLDURA EM LOTE
 ===============
 Coloca videos dentro da area transparente/branca de uma moldura (formato
 YouTube Shorts 9:16), em lote (ate 500 por execucao), sem perder qualidade,
-com legenda automatica opcional em portugues do Brasil.
+com legenda automatica opcional no idioma falado.
 
 Funciona em Windows, macOS e Linux (Python 3.9+ e FFmpeg).
 
@@ -29,14 +29,20 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import webbrowser
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-VERSAO = "1.0"
+import idiomas_moldurama as idiomas
+import atualizar_moldurama as atualizador
+from idiomas_moldurama import tr
+
+VERSAO = "1.1"
 INSTAGRAM_AUTOR = "116matheus"
+URL_INSTAGRAM = f"https://www.instagram.com/{INSTAGRAM_AUTOR}/"
 PASTA_PADRAO = str(Path.home() / "Videos")
 NOME_PASTA_SAIDA = "COM MOLDURA"
 EXTENSOES = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".3gp",
@@ -76,12 +82,13 @@ class Config:
     entrada: str = PASTA_PADRAO
     saida: str = ""
     moldura: str = str(AQUI / "moldura.png")
-    limite: int = LIMITE_MAXIMO
+    limite: Optional[int] = LIMITE_MAXIMO
     largura: int = 1080            # 1080 -> 1080x1920 | 1440 -> 1440x2560 | 2160 -> 2160x3840
     modo: str = "auto"             # auto | preencher (corta) | ajustar (video inteiro, fundo desfocado)
     qualidade: str = "alta"        # maxima | alta | rapida
     legenda: bool = False
     modelo: str = "small"          # modelo do Whisper: tiny/base/small/medium/large-v3
+    idioma_legenda: str = "auto"
     gpu: bool = False
     subpastas: bool = False
     sobrescrever: bool = False     # o mesmo que existentes="refazer"
@@ -94,6 +101,7 @@ class Config:
     legendas_editadas: dict = field(default_factory=dict)
     estilos_editados: dict = field(default_factory=dict)
     somente_videos: Optional[Tuple[str, ...]] = None
+    arquivo_entrada: Optional[str] = None
 
 
 @dataclass
@@ -183,8 +191,7 @@ def escolher_ffmpeg(precisa_legenda: bool) -> Tuple[str, dict]:
     cands = candidatos_ffmpeg()
     if not cands:
         raise RuntimeError(
-            "FFmpeg nao encontrado. Use o arquivo Iniciar_Windows.bat (ele instala tudo) "
-            "ou instale o FFmpeg e coloque no PATH.")
+            tr("FFmpeg nao encontrado. Use o arquivo Iniciar_Windows.bat (ele instala tudo) ou instale o FFmpeg e coloque no PATH."))
     melhor = None
     for c in cands:
         caps = capacidades(c)
@@ -196,10 +203,8 @@ def escolher_ffmpeg(precisa_legenda: bool) -> Tuple[str, dict]:
         return c, caps
     if melhor:
         raise RuntimeError(
-            "Esse FFmpeg nao tem suporte a legendas (filtro 'ass'). Instale uma versao "
-            "completa (no Windows: winget install Gyan.FFmpeg) ou rode sem legenda.")
-    raise RuntimeError("O FFmpeg encontrado nao tem o codificador H.264 (libx264). "
-                       "Instale uma versao completa do FFmpeg.")
+            tr("Esse FFmpeg nao tem suporte a legendas (filtro 'ass'). Instale uma versao completa (no Windows: winget install Gyan.FFmpeg) ou rode sem legenda."))
+    raise RuntimeError(tr("O FFmpeg encontrado nao tem o codificador H.264 (libx264). Instale uma versao completa do FFmpeg."))
 
 
 def detectar_gpu(ff: str, caps: dict, log: Log):
@@ -212,9 +217,9 @@ def detectar_gpu(ff: str, caps: dict, log: Log):
         t = _rodar([ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                     "color=c=black:s=640x360:d=0.3", "-c:v", nome, "-f", "null", "-"], timeout=60)
         if t and t.returncode == 0:
-            log(f"Placa de video detectada: usando {nome}.")
+            log(tr("Placa de video detectada: usando {p1}.", p1=nome))
             return nome, args
-    log("Nenhuma placa de video compativel encontrada: usando o processador (melhor qualidade).")
+    log(tr("Nenhuma placa de video compativel encontrada: usando o processador (melhor qualidade)."))
     return None
 
 
@@ -320,13 +325,13 @@ def preparar_moldura(caminho: Path, largura: int, pasta: Path, log: Log) -> Mold
     import numpy as np
 
     if not caminho.is_file():
-        raise FileNotFoundError(f"Moldura nao encontrada: {caminho}")
+        raise FileNotFoundError(tr("Moldura nao encontrada: {p1}", p1=caminho))
     W = largura - largura % 2
     H = round(W * 16 / 9)
     H -= H % 2
     im = Image.open(caminho).convert("RGBA")
     if abs(im.width / im.height - 9 / 16) > 0.02:
-        log(f"AVISO: a moldura nao e 9:16 ({im.width}x{im.height}); sera esticada para {W}x{H}.")
+        log(tr("AVISO: a moldura nao e 9:16 ({p1}x{p2}); sera esticada para {p3}x{p4}.", p1=im.width, p2=im.height, p3=W, p4=H))
     im = im.resize((W, H), Image.LANCZOS)   # o Pillow trata o alfa corretamente
     arr = np.array(im)
     alfa = arr[..., 3]
@@ -340,7 +345,7 @@ def preparar_moldura(caminho: Path, largura: int, pasta: Path, log: Log) -> Mold
         # Sem transparencia: procura a janela branca no centro da imagem
         branco = (arr[..., :3].min(axis=2) >= 240) & (alfa >= 128)
         if not branco[cy, cx]:
-            raise ValueError("Nao encontrei a janela do meio da moldura (area transparente ou branca).")
+            raise ValueError(tr("Nao encontrei a janela do meio da moldura (area transparente ou branca)."))
         x0, x1 = _corrida(branco[cy], cx)
         y0, y1 = _corrida(branco[:, cx], cy)
         sub = branco[y0:y1 + 1, x0:x1 + 1]
@@ -355,11 +360,11 @@ def preparar_moldura(caminho: Path, largura: int, pasta: Path, log: Log) -> Mold
         novo = np.minimum(alfa, 255 - np.array(m)).astype(np.uint8)
         arr[..., 3] = novo
         im = Image.fromarray(arr, "RGBA")
-        log("Moldura sem transparencia: a janela branca foi detectada e recortada automaticamente.")
+        log(tr("Moldura sem transparencia: a janela branca foi detectada e recortada automaticamente."))
 
     jw, jh = x1 - x0 + 1, y1 - y0 + 1
     if jw < W * 0.3 or jh < H * 0.3:
-        raise ValueError("A janela encontrada na moldura e pequena demais; confira o arquivo da moldura.")
+        raise ValueError(tr("A janela encontrada na moldura e pequena demais; confira o arquivo da moldura."))
 
     sobra = max(4, W // 180)
     bx, by = max(0, x0 - sobra), max(0, y0 - sobra)
@@ -373,7 +378,7 @@ def preparar_moldura(caminho: Path, largura: int, pasta: Path, log: Log) -> Mold
     pasta.mkdir(parents=True, exist_ok=True)
     png = pasta / f"moldura_{W}x{H}.png"
     im.save(png)
-    log(f"Moldura pronta: {W}x{H}, janela do video {jw}x{jh} (posicao {x0},{y0}).")
+    log(tr("Moldura pronta: {p1}x{p2}, janela do video {p3}x{p4} (posicao {p5},{p6}).", p1=W, p2=H, p3=jw, p4=jh, p5=x0, p6=y0))
     return Moldura(png, W, H, x0, y0, jw, jh, bx, by, bw, bh)
 
 
@@ -381,6 +386,17 @@ def preparar_moldura(caminho: Path, largura: int, pasta: Path, log: Log) -> Mold
 # Legendas
 # --------------------------------------------------------------------------
 Palavra = Tuple[float, float, str]
+LETRAS_CJK = r"[\u3040-\u30ff\u3400-\u9fff]"
+
+
+def unir_palavras(palavras):
+    texto = " ".join(palavras)
+    return re.sub(rf"(?<={LETRAS_CJK}) (?={LETRAS_CJK}|[、。！？])|(?<=[、。！？]) (?={LETRAS_CJK})",
+                  "", texto)
+
+
+def largura_texto(texto):
+    return sum(2 if unicodedata.east_asian_width(c) in ("F", "W") else 1 for c in texto)
 
 
 def ler_blocos_srt(txt: str) -> List[Palavra]:
@@ -415,16 +431,13 @@ def escrever_srt(blocos: List[Palavra]) -> str:
 
 def _quebrar(texto: str, max_linha: int) -> str:
     """Quebra em ate 2 linhas equilibradas (usa \\N do formato ASS)."""
-    if len(texto) <= max_linha:
+    if largura_texto(texto) <= max_linha:
         return texto
-    ws = texto.split()
-    melhor, pior_caso = texto, 10 ** 9
-    for i in range(1, len(ws)):
-        a, b = " ".join(ws[:i]), " ".join(ws[i:])
-        m = max(len(a), len(b))
-        if m < pior_caso:
-            pior_caso, melhor = m, a + r"\N" + b
-    return melhor
+    pontos = [i for i, c in enumerate(texto) if c.isspace()]
+    if re.search(LETRAS_CJK, texto):
+        pontos.extend(m.start() for m in re.finditer(rf"(?<={LETRAS_CJK})(?={LETRAS_CJK})", texto))
+    i = min(pontos, key=lambda i: abs(largura_texto(texto[:i]) - largura_texto(texto[i:])), default=0)
+    return texto[:i].rstrip() + r"\N" + texto[i:].lstrip() if i else texto
 
 
 def montar_blocos(palavras: List[Palavra], max_linha: int) -> List[Tuple[float, float, str]]:
@@ -441,10 +454,10 @@ def montar_blocos(palavras: List[Palavra], max_linha: int) -> List[Tuple[float, 
 
     for p in palavras:
         if atual:
-            tam = len(" ".join(x[2] for x in atual)) + 1 + len(p[2])
+            tam = largura_texto(unir_palavras([*(x[2] for x in atual), p[2]]))
             pausa = p[0] - atual[-1][1]
             if (tam > max_chars or pausa > 0.6 or (p[1] - atual[0][0]) > 3.4
-                    or atual[-1][2].endswith((".", "!", "?"))):
+                    or atual[-1][2].endswith((".", "!", "?", "。", "！", "？", "؟"))):
                 fecha()
         atual.append(p)
     fecha()
@@ -453,7 +466,7 @@ def montar_blocos(palavras: List[Palavra], max_linha: int) -> List[Tuple[float, 
     for i, (ini, fim, ws) in enumerate(blocos):
         prox = blocos[i + 1][0] if i + 1 < len(blocos) else fim + 1
         fim2 = min(max(fim + 0.2, ini + 0.5), max(prox - 0.02, ini + 0.3))
-        texto = " ".join(w[2] for w in ws)
+        texto = unir_palavras(w[2] for w in ws)
         texto = texto.replace("{", "(").replace("}", ")")
         saida.append((ini, fim2, _quebrar(texto, max_linha)))
     return saida
@@ -465,11 +478,20 @@ def _t_ass(s: float) -> str:
     return f"{cs // 360000}:{(cs // 6000) % 60:02d}:{(cs // 100) % 60:02d}.{cs % 100:02d}"
 
 
-def escolher_fonte(destino: Path) -> str:
+def escolher_fonte(destino: Path, blocos: List[Palavra]) -> str:
     """Copia uma fonte em negrito para a pasta temporaria (o ffmpeg a encontra em fontsdir=.)."""
     cands: List[Tuple[Path, str]] = []
     if os.name == "nt":
         w = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        texto = " ".join(b[2] for b in blocos)
+        if re.search(r"[\u3040-\u30ff]", texto):
+            cands.append((w / "msgothic.ttc", "MS Gothic"))
+        elif re.search(r"[\uac00-\ud7af]", texto):
+            cands.append((w / "malgunbd.ttf", "Malgun Gothic"))
+        elif re.search(r"[\u3400-\u9fff]", texto):
+            cands.append((w / "msyh.ttc", "Microsoft YaHei"))
+        elif re.search(r"[\u0900-\u0d7f]", texto):
+            cands.append((w / "Nirmala.ttc", "Nirmala UI"))
         cands += [(w / "arialbd.ttf", "Arial"), (w / "segoeuib.ttf", "Segoe UI")]
     elif sys.platform == "darwin":
         cands += [(Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"), "Arial"),
@@ -524,17 +546,17 @@ def gerar_ass(blocos: List[Palavra], mold: Moldura, destino: Path, familia: str,
 
 
 class Transcritor:
-    """Transcreve a fala em portugues (Brasil) com o Whisper (faster-whisper)."""
+    """Transcreve no idioma falado com o Whisper."""
 
-    def __init__(self, modelo: str, log: Log):
+    def __init__(self, modelo: str, log: Log, idioma="auto"):
         try:
             from faster_whisper import WhisperModel  # type: ignore
         except ImportError:
             raise ErroFatal(
-                "Falta o componente da legenda automatica (faster-whisper). "
-                "Rode o Iniciar_Windows.bat de novo ou: pip install faster-whisper")
+                tr("Falta o componente da legenda automatica (faster-whisper). Rode o Iniciar_Windows.bat de novo ou: pip install faster-whisper"))
         self._WhisperModel = WhisperModel
-        self.nome = modelo
+        # Os modelos mais antigos do Whisper não possuem o token para cantonês.
+        self.nome = "large-v3" if idioma == "yue" else modelo
         self.log = log
         self.dev = "cpu"
         self.modelo = None
@@ -551,8 +573,7 @@ class Transcritor:
     def _carregar(self, dev: Optional[str] = None):
         dev = dev or ("cuda" if self._tem_cuda() else "cpu")
         comp = "float16" if dev == "cuda" else "int8"
-        self.log(f"Carregando modelo de legenda '{self.nome}' ({'placa de video' if dev == 'cuda' else 'processador'})... "
-                 f"na primeira vez ele e baixado da internet (pode demorar).")
+        self.log(tr("Carregando modelo de legenda '{p1}' ({p2})... na primeira vez ele e baixado da internet (pode demorar).", p1=self.nome, p2=tr('placa de video') if dev == 'cuda' else tr('processador')))
         try:
             self.modelo = self._WhisperModel(self.nome, device=dev, compute_type=comp,
                                              cpu_threads=min(os.cpu_count() or 4, 16))
@@ -562,16 +583,20 @@ class Transcritor:
             raise
         self.dev = dev
 
-    def transcrever(self, caminho: Path) -> List[Palavra]:
+    def transcrever(self, caminho: Path, idioma="auto") -> List[Palavra]:
         def uma_vez() -> List[Palavra]:
-            segs, _ = self.modelo.transcribe(
-                str(caminho), language="pt", task="transcribe", beam_size=5,
+            segs, info = self.modelo.transcribe(
+                str(caminho), language=None if idioma == "auto" else idioma, task="transcribe", beam_size=5,
                 word_timestamps=True, vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 400},
-                condition_on_previous_text=False,
-                initial_prompt="Transcricao em portugues do Brasil, com pontuacao correta.")
+                condition_on_previous_text=False)
+            if idioma == "auto":
+                nome_idioma = idiomas.idiomas_legenda().get(info.language, info.language)
+                self.log(tr("Idioma detectado: {p1}", p1=nome_idioma))
             palavras: List[Palavra] = []
             for s in segs:
+                if not s.words and s.text.strip():
+                    palavras.append((float(s.start), float(s.end), s.text.strip()))
                 for w in (s.words or []):
                     t = w.word.strip()
                     if t:
@@ -582,7 +607,7 @@ class Transcritor:
             return uma_vez()
         except Exception as e:
             if self.dev == "cuda":
-                self.log(f"A placa de video falhou na legenda ({e}); continuando pelo processador.")
+                self.log(tr("A placa de video falhou na legenda ({p1}); continuando pelo processador.", p1=e))
                 self._carregar("cpu")
                 return uma_vez()
             raise
@@ -676,18 +701,26 @@ def executar_ffmpeg(cmd, cwd, duracao, on_prog, cancel) -> Tuple[int, str]:
     return proc.returncode, "\n".join(erros[-15:])
 
 
+def buscar_srt(video: Path, idioma: str):
+    sufixos = [".srt"]
+    if idioma != "auto":
+        sufixos.append(f".{idioma}.srt")
+    if idioma in ("auto", "pt"):
+        sufixos.extend((".pt.srt", ".pt-BR.srt"))
+    return next((video.with_suffix(s) for s in dict.fromkeys(sufixos) if video.with_suffix(s).is_file()), None)
+
+
 def obter_blocos_legenda(cfg, mold, entrada, info, obter_transcritor, log):
     editada = cfg.legendas_editadas.get(str(entrada))
     if editada is not None:
         return ler_blocos_srt(editada)
-    srt = next((entrada.with_suffix(s) for s in (".srt", ".pt.srt", ".pt-BR.srt")
-                if entrada.with_suffix(s).is_file()), None)
+    srt = buscar_srt(entrada, cfg.idioma_legenda)
     if srt:
-        log(f"   legenda: usando o arquivo {srt.name}")
+        log(tr("   legenda: usando o arquivo {p1}", p1=srt.name))
         return ler_blocos_srt(srt.read_text(encoding="utf-8-sig", errors="replace"))
     if info.tem_audio:
-        log("   legenda: transcrevendo a fala em portugues...")
-        return blocos_legenda(obter_transcritor().transcrever(entrada), mold)
+        log(tr("   Legenda: transcrevendo o áudio..."))
+        return blocos_legenda(obter_transcritor().transcrever(entrada, cfg.idioma_legenda), mold)
     return []
 
 
@@ -695,9 +728,9 @@ def processar_video(cfg, ff, caps, mold, gpu, obter_transcritor, entrada: Path, 
                     log: Log, on_prog, cancel, duracao_previa=None) -> Tuple[bool, str]:
     info = sondar(ff, entrada)
     if info.largura == 0:
-        return False, "nao consegui ler o video (arquivo corrompido ou formato nao suportado)"
+        return False, tr("nao consegui ler o video (arquivo corrompido ou formato nao suportado)")
     if info.hdr and not caps.get("zscale"):
-        log("   aviso: video HDR e este FFmpeg nao converte HDR; as cores podem ficar lavadas.")
+        log(tr("   aviso: video HDR e este FFmpeg nao converte HDR; as cores podem ficar lavadas."))
 
     tmp = destino.with_name(destino.stem + ".tmp.mp4")
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -709,16 +742,15 @@ def processar_video(cfg, ff, caps, mold, gpu, obter_transcritor, entrada: Path, 
         if cfg.legenda and blocos:
             estilo_video = cfg.estilos_editados.get(str(entrada), {})
             legenda_cfg = replace(cfg, **estilo_video)
-            familia = (escolher_fonte(tdp) if legenda_cfg.fonte_legenda == "Automática"
+            familia = (escolher_fonte(tdp, blocos) if legenda_cfg.fonte_legenda == "Automática"
                        else legenda_cfg.fonte_legenda)
             tem_ass = gerar_ass(blocos, mold, tdp / "legenda.ass", familia, legenda_cfg)
         if (cfg.legenda or cfg.exportar_srt) and not blocos:
-            log("   legenda: nenhum trecho encontrado.")
+            log(tr("   legenda: nenhum trecho encontrado."))
 
         if cfg.modo == "auto":
             w, h = (info.altura, info.largura) if info.rotacao in (90, 270) else (info.largura, info.altura)
-            log(f"   encaixe automatico: {'video inteiro com fundo desfocado' if modo_efetivo('auto', info) == 'ajustar' else 'preenchendo a janela'}"
-                f" ({w}x{h})")
+            log(tr("   encaixe automatico: {p1} ({p2}x{p3})", p1=tr('video inteiro com fundo desfocado') if modo_efetivo('auto', info) == 'ajustar' else tr('preenchendo a janela'), p2=w, p3=h))
         filtro = montar_filtro(cfg, caps, info, mold, tem_ass, cfg.ajustes.get(str(entrada), (100, 0, 0)))
         # audio AAC e copiado sem recodificar (zero perda); outros formatos viram AAC 256k
         copia = info.audio_codec == "aac" or not info.tem_audio
@@ -759,7 +791,7 @@ def processar_video(cfg, ff, caps, mold, gpu, obter_transcritor, entrada: Path, 
             pass
     if cancel is not None and cancel.is_set():
         return False, "cancelado"
-    return False, ultimo_erro or "erro desconhecido do FFmpeg"
+    return False, ultimo_erro or tr("erro desconhecido do FFmpeg")
 
 
 # --------------------------------------------------------------------------
@@ -807,14 +839,23 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
     """
     t0 = time.time()
     R = Resumo()
-    entrada = Path(cfg.entrada.strip().strip('"')).expanduser().resolve()
-    if not entrada.is_dir():
-        raise ValueError(f"A pasta dos videos nao existe: {entrada}")
+    arquivo = None
+    if cfg.arquivo_entrada is not None:
+        if not cfg.arquivo_entrada.strip():
+            raise ValueError(tr("Selecione um arquivo de vídeo."))
+        arquivo = Path(cfg.arquivo_entrada.strip().strip('"')).expanduser().resolve()
+        if not arquivo.is_file() or arquivo.suffix.lower() not in EXTENSOES:
+            raise ValueError(tr("Arquivo de vídeo inválido ou não encontrado: {p1}", p1=arquivo))
+        entrada = arquivo.parent
+    else:
+        entrada = Path(cfg.entrada.strip().strip('"')).expanduser().resolve()
+        if not entrada.is_dir():
+            raise ValueError(tr("A pasta dos videos nao existe: {p1}", p1=entrada))
     saida = (Path(cfg.saida.strip().strip('"')).expanduser().resolve() if cfg.saida.strip()
              else entrada / NOME_PASTA_SAIDA)
     saida.mkdir(parents=True, exist_ok=True)
     R.saida = str(saida)
-    cfg.limite = max(1, min(LIMITE_MAXIMO, int(cfg.limite)))
+    limite = None if cfg.limite is None else max(1, min(LIMITE_MAXIMO, int(cfg.limite)))
 
     arq_log = None
     try:
@@ -839,19 +880,22 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
                                     cfg.largura, Path(pasta_png), log2)
 
             # limpa restos de execucoes interrompidas
-            for velho in saida.rglob("*.tmp.mp4"):
-                try:
-                    velho.unlink()
-                except OSError:
-                    pass
+            if arquivo is None:
+                for velho in saida.rglob("*.tmp.mp4"):
+                    try:
+                        velho.unlink()
+                    except OSError:
+                        pass
 
-            videos = listar_videos(entrada, cfg.subpastas, saida)
+            videos = [arquivo] if arquivo is not None else listar_videos(entrada, cfg.subpastas, saida)
             usados = set()
             itens = []  # (video, destino, nome na lista, ja_editado)
             somente = set(cfg.somente_videos) if cfg.somente_videos is not None else None
             for v in videos:
                 rel = v.relative_to(entrada) if cfg.subpastas else Path(v.name)
                 dest = saida / rel.with_suffix(".mp4")
+                if arquivo is not None and dest.resolve() == arquivo:
+                    dest = dest.with_name(f"{dest.stem} (Moldurama).mp4")
                 if dest in usados:
                     dest = dest.with_name(f"{dest.stem} ({v.suffix.lower().lstrip('.')}).mp4")
                 usados.add(dest)
@@ -869,7 +913,7 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
             acao, escolhidos = "refazer", set()
             if existentes:
                 politica = "refazer" if cfg.sobrescrever else cfg.existentes
-                log2(f"{len(existentes)} video(s) desta pasta ja foram editados antes (ja existem em '{saida.name}').")
+                log2(tr("{p1} video(s) desta pasta ja foram editados antes (ja existem em '{p2}').", p1=len(existentes), p2=saida.name))
                 if politica == "perguntar" and decidir is not None:
                     acao, esc = decidir(list(existentes))
                     escolhidos = set(esc or [])
@@ -878,18 +922,17 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
                 else:
                     acao = "pular"
                     if politica == "perguntar":
-                        log2("   (nao ha como perguntar agora: os ja editados serao pulados; "
-                             "use --existentes refazer para refazer)")
+                        log2(tr("   (nao ha como perguntar agora: os ja editados serao pulados; use --existentes refazer para refazer)"))
                 if acao == "cancelar":
                     R.cancelado = True
-                    log2("Cancelado por voce antes de comecar: nada foi alterado.")
+                    log2(tr("Cancelado por voce antes de comecar: nada foi alterado."))
                     return R
                 if acao == "pular":
-                    log2("   -> pulando os ja editados; so os novos serao feitos.")
+                    log2(tr("   -> pulando os ja editados; so os novos serao feitos."))
                 elif acao == "refazer":
-                    log2("   -> refazendo os ja editados (o arquivo antigo so e trocado quando o novo ficar pronto).")
+                    log2(tr("   -> refazendo os ja editados (o arquivo antigo so e trocado quando o novo ficar pronto)."))
                 else:
-                    log2(f"   -> refazendo {len(escolhidos)} dos {len(existentes)} ja editados; os outros serao pulados.")
+                    log2(tr("   -> refazendo {p1} dos {p2} ja editados; os outros serao pulados.", p1=len(escolhidos), p2=len(existentes)))
 
             pend: List[Tuple[Path, Path]] = []
             for v, dest, nome, ja in itens:
@@ -899,20 +942,18 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
                     R.puladas += 1
                     if on_item:
                         on_item(v, "Pulado", "")
-            lote = pend[:cfg.limite]
+            lote = pend[:limite]
             R.restantes = len(pend) - len(lote)
-            log2(f"Videos encontrados: {len(videos)} | ja editados e pulados: {R.puladas} | "
-                 f"nesta execucao: {len(lote)} | sobram para a proxima: {R.restantes}")
+            log2(tr("Videos encontrados: {p1} | ja editados e pulados: {p2} | nesta execucao: {p3} | sobram para a proxima: {p4}", p1=len(videos), p2=R.puladas, p3=len(lote), p4=R.restantes))
             if not lote:
-                log2("Nada para fazer.")
+                log2(tr("Nada para fazer."))
                 return R
 
             try:
                 livre = shutil.disk_usage(saida).free
                 precisa = sum(v.stat().st_size for v, _ in lote) * 1.3
                 if livre < precisa:
-                    log2(f"AVISO: pouco espaco livre no disco ({livre / 1e9:.1f} GB livres; "
-                         f"estimativa de uso {precisa / 1e9:.1f} GB).")
+                    log2(tr("AVISO: pouco espaco livre no disco ({p1} GB livres; estimativa de uso {p2} GB).", p1=format(livre / 1e9, '.1f'), p2=format(precisa / 1e9, '.1f')))
             except OSError:
                 pass
 
@@ -920,7 +961,7 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
 
             def obter_transcritor():  # so carrega o modelo quando algum video precisar
                 if "t" not in estado:
-                    estado["t"] = Transcritor(cfg.modelo, log2)
+                    estado["t"] = Transcritor(cfg.modelo, log2, cfg.idioma_legenda)
                 return estado["t"]
 
             pesos = []
@@ -977,22 +1018,22 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
                     R.ok += 1
                     feito += pesos[i - 1]
                     dec, rest, f = tempos(0.0, i - 1)
-                    extra = f" | restante ~{_hms(rest)}" if (rest is not None and i < len(lote)) else ""
-                    log2(f"   pronto em {_fmt_tempo(time.time() - ti)} | decorrido {_hms(dec)}{extra} | {f * 100:.0f}% do lote")
+                    extra = tr(" | restante ~{p1}", p1=_hms(rest)) if (rest is not None and i < len(lote)) else ""
+                    log2(tr("   pronto em {p1} | decorrido {p2}{p3} | {p4}% do lote", p1=_fmt_tempo(time.time() - ti), p2=_hms(dec), p3=extra, p4=format(f * 100, '.0f')))
                     if on_tempo:
                         on_tempo(dec, rest, f)
                 elif erro == "cancelado":
                     if on_item:
                         on_item(v, "Cancelado", "")
                     R.cancelado = True
-                    log2("   cancelado.")
+                    log2(tr("   cancelado."))
                     break
                 else:
                     if on_item:
                         on_item(v, "Falhou", erro)
                     feito += pesos[i - 1]
                     R.falhas.append((v.name, erro))
-                    log2(f"   FALHOU: {erro.splitlines()[-1] if erro else 'erro'}")
+                    log2(tr("   FALHOU: {p1}", p1=erro.splitlines()[-1] if erro else tr('erro')))
                     if arq_log and erro:
                         arq_log.write(erro + "\n")
                     if on_tempo:
@@ -1004,13 +1045,13 @@ def rodar_lote(cfg: Config, log: Log = print, on_geral=None, on_video=None, canc
 
         R.segundos = time.time() - t_lote
         log2("-" * 50)
-        log2(f"Concluidos: {R.ok} | Falhas: {len(R.falhas)} | Tempo: {_fmt_tempo(R.segundos)}"
-             + (" | CANCELADO" if R.cancelado else ""))
+        log2(tr("Concluidos: {p1} | Falhas: {p2} | Tempo: {p3}", p1=R.ok, p2=len(R.falhas), p3=_fmt_tempo(R.segundos))
+             + (tr(" | CANCELADO") if R.cancelado else ""))
         for nome, e in R.falhas:
-            log2(f"  falhou: {nome} -> {e.splitlines()[-1] if e else ''}")
+            log2(tr("  falhou: {p1} -> {p2}", p1=nome, p2=e.splitlines()[-1] if e else ''))
         if R.restantes and not R.cancelado:
-            log2(f"Ainda faltam {R.restantes} videos: rode de novo para fazer o proximo lote.")
-        log2(f"Videos prontos em: {saida}")
+            log2(tr("Ainda faltam {p1} videos: rode de novo para fazer o proximo lote.", p1=R.restantes))
+        log2(tr("Videos prontos em: {p1}", p1=saida))
         return R
     finally:
         if arq_log:
@@ -1033,7 +1074,7 @@ def abrir_gui(cfg0: Config):
         pass
 
     root = tk.Tk()
-    root.title(f"Moldurama {VERSAO}")
+    root.title("Moldurama")
     arquivo_icone = AQUI / "moldurama.ico"
     if os.name == "nt":
         root.iconbitmap(default=str(arquivo_icone))
@@ -1057,10 +1098,11 @@ def abrir_gui(cfg0: Config):
         "Mito": ("mito.webp", ("#ECF3E3", "#18533D", "#16372B", "#405C50", "#FBFDF7", "#1B6745", "#FFFFFF")),
         "Siqueira Jr.": ("siqueira.webp", ("#EEEAF1", "#45334B", "#282031", "#565062", "#FCFAFF", "#5C3D68", "#FFFFFF")),
     }
-    pasta_config = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
-                        or Path.home() / ".config") / "Moldurama"
+    pasta_config = idiomas.pasta_configuracao()
     arquivo_tema = pasta_config / "tema.txt"
     arquivo_ferramentas = pasta_config / "ferramentas.json"
+    erro_atualizacao = pasta_config / "atualizacao-erro.txt"
+    verificador = None
     try:
         ferramentas_salvas = json.loads(arquivo_ferramentas.read_text(encoding="utf-8"))
         if not isinstance(ferramentas_salvas, dict):
@@ -1081,38 +1123,56 @@ def abrir_gui(cfg0: Config):
     if tema_salvo == "Dona Neide":
         tema_salvo = "Irmã Dora"
     v_tema = tk.StringVar(value=tema_salvo if tema_salvo in temas else "Padrão")
+    nomes_temas = {tr("Padrão"): "Padrão", "Windows XP": "Windows XP", tr("Futurista"): "Futurista",
+                   **{nome: nome for nome in list(temas)[3:]}}
+    v_tema_exibido = tk.StringVar(value=next(k for k, v in nomes_temas.items() if v == v_tema.get()))
+    config_proxima = None
     estilo = ttk.Style(root)
     estilo.theme_create("moldurama", parent="clam")
     root.imagens_estilo_xp = criar_estilo_xp(estilo, root)
 
-    MODOS = {"Automático (em pé preenche a janela; deitado aparece inteiro)": "auto",
-             "Sempre preencher a janela (corta um pouco as bordas)": "preencher",
-             "Sempre mostrar o vídeo inteiro (fundo desfocado nas sobras)": "ajustar"}
-    QUALS = {"Alta - recomendada (praticamente sem perda)": "alta",
-             "Máxima (arquivo maior e mais lento)": "maxima",
-             "Rápida (qualidade boa, bem mais rápido)": "rapida"}
-    RESOS = {"1080 x 1920  (padrão do Shorts)": 1080,
-             "1440 x 2560": 1440,
-             "2160 x 3840  (4K)": 2160}
-    MODELOS = {"small - equilibrado (recomendado)": "small",
-               "base - mais rápido, menos preciso": "base",
-               "medium - mais preciso, mais lento": "medium"}
+    opcoes_originais = {
+        "modo": {"Automático (em pé preenche a janela; deitado aparece inteiro)": "auto",
+                 "Sempre preencher a janela (corta um pouco as bordas)": "preencher",
+                 "Sempre mostrar o vídeo inteiro (fundo desfocado nas sobras)": "ajustar"},
+        "qualidade": {"Alta - recomendada (praticamente sem perda)": "alta",
+                      "Máxima (arquivo maior e mais lento)": "maxima", "Rápida (qualidade boa, bem mais rápido)": "rapida"},
+        "resolucao": {"1080 x 1920  (padrão do Shorts)": 1080, "1440 x 2560": 1440, "2160 x 3840  (4K)": 2160},
+        "modelo": {"small - equilibrado (recomendado)": "small", "base - mais rápido, menos preciso": "base",
+                   "medium - mais preciso, mais lento": "medium", "tiny": "tiny", "large-v3": "large-v3"},
+    }
+    opcoes_traduzidas = {chave: {tr(rotulo): valor for rotulo, valor in originais.items()}
+                         for chave, originais in opcoes_originais.items()}
+    MODOS, QUALS, RESOS, MODELOS = (opcoes_traduzidas[k] for k in ("modo", "qualidade", "resolucao", "modelo"))
+    opcoes_legenda = {tr("Detectar automaticamente"): "auto",
+                     **{f"{nome} [{codigo}]": codigo
+                        for codigo, nome in sorted(idiomas.idiomas_legenda().items(), key=lambda item: item[1])}}
 
-    v_entrada = tk.StringVar(value=cfg0.entrada)
+    def nome_opcao(opcoes, codigo):
+        return next((nome for nome, valor in opcoes.items() if valor == codigo), next(iter(opcoes)))
+
+    origens = {tr("Pasta inteira"): "pasta", tr("Um vídeo"): "arquivo"}
+    origem_atual = "arquivo" if cfg0.arquivo_entrada is not None else "pasta"
+    v_origem = tk.StringVar(value=nome_opcao(origens, origem_atual))
+    caminhos_origem = {"pasta": (cfg0.entrada, ""), "arquivo": (cfg0.arquivo_entrada or "", "")}
+    v_entrada = tk.StringVar(value=caminhos_origem[origem_atual][0])
     v_saida = tk.StringVar(value=cfg0.saida)
     v_moldura = tk.StringVar(value=cfg0.moldura)
-    v_limite = tk.IntVar(value=cfg0.limite)
-    v_modo = tk.StringVar(value=list(MODOS)[0])
-    v_qual = tk.StringVar(value=list(QUALS)[0])
-    v_reso = tk.StringVar(value=list(RESOS)[0])
-    v_modelo = tk.StringVar(value=list(MODELOS)[0])
+    v_limite = tk.IntVar(value=cfg0.limite or LIMITE_MAXIMO)
+    v_limitar = tk.BooleanVar(value=cfg0.limite is not None)
+    v_modo = tk.StringVar(value=nome_opcao(MODOS, cfg0.modo))
+    v_qual = tk.StringVar(value=nome_opcao(QUALS, cfg0.qualidade))
+    v_reso = tk.StringVar(value=nome_opcao(RESOS, cfg0.largura))
+    v_modelo = tk.StringVar(value=nome_opcao(MODELOS, cfg0.modelo))
+    idioma_legenda = idiomas.ler_preferencia("idioma-legenda.txt", cfg0.idioma_legenda)
+    v_idioma_legenda = tk.StringVar(value=nome_opcao(opcoes_legenda, idioma_legenda))
     v_legenda = tk.BooleanVar(value=cfg0.legenda)
     v_srt = tk.BooleanVar(value=cfg0.exportar_srt)
     v_fonte = tk.StringVar(value=cfg0.fonte_legenda)
     v_cor = tk.StringVar(value=cfg0.cor_legenda)
     v_posicao = tk.StringVar(value=cfg0.posicao_legenda.capitalize())
     v_gpu = tk.BooleanVar(value=cfg0.gpu)
-    v_sub = tk.BooleanVar(value=False)
+    v_sub = tk.BooleanVar(value=cfg0.subpastas)
 
     fila: "queue.Queue" = queue.Queue()
     cancel = threading.Event()
@@ -1120,14 +1180,18 @@ def abrir_gui(cfg0: Config):
 
     topo = ttk.Frame(root, padding=(12, 9), style="Topo.TFrame")
     topo.pack(fill="x")
-    ttk.Label(topo, text="Tema", style="Topo.TLabel").pack(side="left", padx=(0, 8))
-    seletor_tema = ttk.Combobox(topo, textvariable=v_tema, values=list(temas),
+    ttk.Label(topo, text=tr("Tema"), style="Topo.TLabel").pack(side="left", padx=(0, 8))
+    seletor_tema = ttk.Combobox(topo, textvariable=v_tema_exibido, values=list(nomes_temas),
                                 state="readonly", width=21)
     seletor_tema.pack(side="left")
-    bot_ferramentas = ttk.Menubutton(topo, text="Ferramentas")
+    bot_ferramentas = ttk.Menubutton(topo, text=tr("Ferramentas"))
     menu_ferramentas = tk.Menu(bot_ferramentas, tearoff=False)
     bot_ferramentas.configure(menu=menu_ferramentas)
     bot_ferramentas.pack(side="right")
+    bot_idioma = ttk.Menubutton(topo, text=tr("Idioma da interface"))
+    menu_idioma = tk.Menu(bot_idioma, tearoff=False)
+    bot_idioma.configure(menu=menu_idioma)
+    bot_idioma.pack(side="right", padx=8)
     linha_topo = ttk.Frame(root, height=3, style="LinhaTopo.TFrame")
 
     corpo = ttk.Frame(root)
@@ -1146,65 +1210,110 @@ def abrir_gui(cfg0: Config):
     registros.rowconfigure(4, weight=1)
 
     def linha_pasta(r, rotulo, var, comando):
-        ttk.Label(main, text=rotulo).grid(row=r, column=0, sticky="w", pady=3)
+        label = ttk.Label(main, text=rotulo)
+        label.grid(row=r, column=0, sticky="w", pady=3)
         ttk.Entry(main, textvariable=var).grid(row=r, column=1, sticky="ew", padx=6, pady=3)
-        ttk.Button(main, text="Escolher...", command=comando).grid(row=r, column=2, pady=3)
+        ttk.Button(main, text=tr("Escolher..."), command=comando).grid(row=r, column=2, pady=3)
+        return label
+
+    def pasta_da_origem():
+        caminho = Path(v_entrada.get().strip().strip('"')).expanduser()
+        return caminho.parent if origem_atual == "arquivo" else caminho
 
     def esc_entrada():
-        p = filedialog.askdirectory(title="Pasta com os vídeos", initialdir=v_entrada.get() or None)
+        if origem_atual == "arquivo":
+            p = escolher_video()
+        else:
+            p = filedialog.askdirectory(title=tr("Pasta com os vídeos"), initialdir=v_entrada.get() or None)
         if p:
             v_entrada.set(os.path.normpath(p))
-            v_saida.set(os.path.join(os.path.normpath(p), NOME_PASTA_SAIDA))
+            v_saida.set(str(pasta_da_origem() / NOME_PASTA_SAIDA))
 
     def esc_saida():
-        p = filedialog.askdirectory(title="Pasta onde salvar os vídeos prontos")
+        p = filedialog.askdirectory(title=tr("Pasta onde salvar os vídeos prontos"))
         if p:
             v_saida.set(os.path.normpath(p))
 
     def esc_moldura():
-        p = filedialog.askopenfilename(title="Moldura (PNG)", filetypes=[("Imagem", "*.png *.webp *.jpg *.jpeg")])
+        p = filedialog.askopenfilename(title=tr("Moldura (PNG)"), filetypes=[(tr("Imagem"), "*.png *.webp *.jpg *.jpeg")])
         if p:
             v_moldura.set(os.path.normpath(p))
 
-    linha_pasta(0, "Pasta dos vídeos:", v_entrada, esc_entrada)
-    linha_pasta(1, "Salvar em:", v_saida, esc_saida)
-    linha_pasta(2, "Moldura (PNG):", v_moldura, esc_moldura)
-
     def combo(r, rotulo, var, valores):
         ttk.Label(main, text=rotulo).grid(row=r, column=0, sticky="w", pady=3)
-        ttk.Combobox(main, textvariable=var, values=list(valores), state="readonly").grid(
-            row=r, column=1, columnspan=2, sticky="ew", padx=6, pady=3)
+        campo = ttk.Combobox(main, textvariable=var, values=list(valores), state="readonly")
+        campo.grid(row=r, column=1, columnspan=2, sticky="ew", padx=6, pady=3)
+        return campo
 
-    combo(3, "Encaixe do vídeo:", v_modo, MODOS)
-    combo(4, "Qualidade:", v_qual, QUALS)
-    combo(5, "Resolução final:", v_reso, RESOS)
+    campo_origem = combo(0, tr("Processar:"), v_origem, origens)
+    label_entrada = linha_pasta(1, "", v_entrada, esc_entrada)
+    linha_pasta(2, tr("Salvar em:"), v_saida, esc_saida)
+    linha_pasta(3, tr("Moldura (PNG):"), v_moldura, esc_moldura)
+    combo(4, tr("Encaixe do vídeo:"), v_modo, MODOS)
+    combo(5, tr("Qualidade:"), v_qual, QUALS)
+    combo(6, tr("Resolução final:"), v_reso, RESOS)
 
-    ttk.Label(main, text="Vídeos por execução (máx. 500):").grid(row=6, column=0, sticky="w", pady=3)
-    ttk.Spinbox(main, from_=1, to=LIMITE_MAXIMO, textvariable=v_limite, width=8).grid(
-        row=6, column=1, sticky="w", padx=6, pady=3)
+    check_limite = ttk.Checkbutton(main, text=tr("Limitar vídeos por execução"), variable=v_limitar)
+    check_limite.grid(row=7, column=0, sticky="w", pady=3)
+    controle_limite = ttk.Spinbox(main, from_=1, to=LIMITE_MAXIMO, textvariable=v_limite, width=8)
+    controle_limite.grid(row=7, column=1, sticky="w", padx=6, pady=3)
 
-    ttk.Separator(main).grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
-    ttk.Checkbutton(main, text="Adicionar legenda em português (BR) - transcrição automática da fala",
-                    variable=v_legenda).grid(row=8, column=0, columnspan=3, sticky="w")
-    combo(9, "Modelo da legenda:", v_modelo, MODELOS)
-    ttk.Checkbutton(main, text="Usar a placa de vídeo para acelerar, se houver (a CPU dá qualidade um pouco melhor)",
-                    variable=v_gpu).grid(row=10, column=0, columnspan=3, sticky="w", pady=(6, 0))
-    ttk.Checkbutton(main, text="Incluir vídeos das subpastas", variable=v_sub).grid(
-        row=11, column=0, columnspan=3, sticky="w")
+    ttk.Separator(main).grid(row=8, column=0, columnspan=3, sticky="ew", pady=8)
+    ttk.Checkbutton(main, text=tr("Adicionar legendas automaticamente"),
+                    variable=v_legenda).grid(row=9, column=0, columnspan=3, sticky="w")
+    campo_idioma_legenda = combo(10, tr("Idioma do áudio:"), v_idioma_legenda, opcoes_legenda)
+
+    def salvar_idioma_legenda(_evento):
+        try:
+            idiomas.salvar_preferencia("idioma-legenda.txt", opcoes_legenda[v_idioma_legenda.get()])
+        except OSError as e:
+            escreve(str(e))
+
+    campo_idioma_legenda.bind("<<ComboboxSelected>>", salvar_idioma_legenda)
+    combo(11, tr("Modelo da legenda:"), v_modelo, MODELOS)
+    ttk.Checkbutton(main, text=tr("Acelerar com a placa de vídeo, se disponível"),
+                    variable=v_gpu).grid(row=12, column=0, columnspan=3, sticky="w", pady=(6, 0))
+    check_subpastas = ttk.Checkbutton(main, text=tr("Incluir vídeos das subpastas"), variable=v_sub)
+    check_subpastas.grid(row=13, column=0, columnspan=3, sticky="w")
+
+    def ajustar_controle_limite():
+        controle_limite.state(["!disabled" if origem_atual == "pasta" and v_limitar.get() else "disabled"])
+
+    def mostrar_origem(_evento=None):
+        nonlocal origem_atual
+        nova_origem = origens[v_origem.get()]
+        if nova_origem != origem_atual:
+            caminhos_origem[origem_atual] = (v_entrada.get(), v_saida.get())
+            origem_atual = nova_origem
+            caminho, destino = caminhos_origem[origem_atual]
+            v_entrada.set(caminho)
+            v_saida.set(destino)
+        pasta = origem_atual == "pasta"
+        label_entrada.configure(text=tr("Pasta dos vídeos:") if pasta else tr("Arquivo de vídeo:"))
+        for campo in (check_limite, controle_limite, check_subpastas):
+            if pasta:
+                campo.grid()
+            else:
+                campo.grid_remove()
+        ajustar_controle_limite()
+
+    check_limite.configure(command=ajustar_controle_limite)
+    campo_origem.bind("<<ComboboxSelected>>", mostrar_origem)
+    mostrar_origem()
     ttk.Label(main, style="Secundario.TLabel",
-              text="Se houver vídeos já editados na pasta de saída, o programa avisa e pergunta: "
-                   "pular, refazer ou cancelar.").grid(row=12, column=0, columnspan=3, sticky="w", pady=(4, 0))
+              text=tr("Para vídeos já exportados, você pode pular, refazer ou cancelar."),
+              wraplength=485).grid(row=14, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
     botoes = ttk.Frame(main)
-    botoes.grid(row=13, column=0, columnspan=3, sticky="ew", pady=10)
-    btn_ini = ttk.Button(botoes, text="▶  Iniciar", style="Destaque.TButton")
+    botoes.grid(row=15, column=0, columnspan=3, sticky="ew", pady=10)
+    btn_ini = ttk.Button(botoes, text=tr("▶  Iniciar"), style="Destaque.TButton")
     btn_ini.pack(side="left")
-    btn_par = ttk.Button(botoes, text="■  Parar", state="disabled")
+    btn_par = ttk.Button(botoes, text=tr("■  Parar"), state="disabled")
     btn_par.pack(side="left", padx=8)
-    btn_abrir = ttk.Button(botoes, text="Abrir pasta de saída")
+    btn_abrir = ttk.Button(botoes, text=tr("Abrir pasta de saída"))
     btn_abrir.pack(side="right")
 
-    lbl_geral = ttk.Label(registros, text="Pronto para começar.")
+    lbl_geral = ttk.Label(registros, text=tr("Pronto para começar."))
     lbl_geral.grid(row=0, column=0, sticky="w")
     lbl_tempo = ttk.Label(registros, text="", font=("Segoe UI", 10, "bold"))
     lbl_tempo.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 4))
@@ -1230,7 +1339,7 @@ def abrir_gui(cfg0: Config):
         root.clipboard_append("\n".join(caixa.itemcget(item, "text") for item in linhas_log))
         return "break"
 
-    ttk.Button(registros, text="Copiar log", command=copiar_log).grid(row=0, column=1, sticky="e")
+    ttk.Button(registros, text=tr("Copiar log"), command=copiar_log).grid(row=0, column=1, sticky="e")
     caixa.bind("<Control-c>", copiar_log)
     caixa.bind("<Button-1>", lambda evento: caixa.focus_set())
     caixa.bind("<MouseWheel>", lambda evento: caixa.yview_scroll(-int(evento.delta / 120), "units"))
@@ -1244,8 +1353,14 @@ def abrir_gui(cfg0: Config):
         caixa.coords(fundo_log, 0, caixa.canvasy(0))
 
     caixa.configure(yscrollcommand=acompanhar_rolagem)
-    ttk.Label(registros, text=f"Créditos: @{INSTAGRAM_AUTOR}", style="Secundario.TLabel").grid(
-        row=5, column=0, columnspan=2, sticky="e", pady=(8, 0))
+    def link_rodape(texto, coluna, lado, comando):
+        link = ttk.Label(registros, text=texto, style="Link.TLabel", cursor="hand2", takefocus=True)
+        link.grid(row=5, column=coluna, sticky=lado, pady=(8, 0))
+        for evento in ("<Button-1>", "<Return>", "<space>"):
+            link.bind(evento, lambda _: comando())
+
+    link_rodape(tr("Versão {p1}", p1=VERSAO), 0, "w", lambda: abrir_verificador())
+    link_rodape(f"@{INSTAGRAM_AUTOR}", 1, "e", lambda: webbrowser.open(URL_INSTAGRAM, new=2))
 
     foto_tema = None
     fundo_renderizado = None
@@ -1305,6 +1420,8 @@ def abrir_gui(cfg0: Config):
 
     def aplicar_tema(evento=None):
         nonlocal foto_tema
+        if evento is not None:
+            v_tema.set(nomes_temas[v_tema_exibido.get()])
         nome = v_tema.get()
         imagem, cores = temas[nome]
         xp = nome == "Windows XP"
@@ -1320,6 +1437,8 @@ def abrir_gui(cfg0: Config):
         estilo.configure("Topo.TLabel", background="#F3F0E3" if xp else painel,
                          foreground=texto if xp else "#FFFFFF", font=fonte_topo)
         estilo.configure("Secundario.TLabel", foreground=secundario)
+        estilo.configure("Link.TLabel", foreground=texto, font=("Segoe UI", 9, "underline"))
+        estilo.map("Link.TLabel", foreground=[("focus", destaque)])
         estilo.configure("TButton", background=campo, padding=(8, 4))
         estilo.map("TButton", background=[("active", destaque)],
                    foreground=[("disabled", secundario), ("active", texto_destaque)])
@@ -1334,6 +1453,8 @@ def abrir_gui(cfg0: Config):
         estilo.configure("Vertical.TScrollbar", background=fundo, troughcolor=campo, arrowcolor=texto)
         menu_ferramentas.configure(background=campo, foreground=texto, activebackground=destaque,
                                    activeforeground=texto_destaque)
+        menu_idioma.configure(background=campo, foreground=texto, activebackground=destaque,
+                              activeforeground=texto_destaque)
         if xp:
             estilo.configure("LinhaTopo.TFrame", background="#2664C9")
             linha_topo.pack(fill="x", before=corpo)
@@ -1386,9 +1507,9 @@ def abrir_gui(cfg0: Config):
         caixa.yview_moveto(1)
 
     def abrir_saida():
-        pasta = v_saida.get().strip() or os.path.join(v_entrada.get(), NOME_PASTA_SAIDA)
+        pasta = v_saida.get().strip() or str(pasta_da_origem() / NOME_PASTA_SAIDA)
         if not os.path.isdir(pasta):
-            messagebox.showinfo("Moldurama", "A pasta de saída ainda não existe.")
+            messagebox.showinfo("Moldurama", tr("A pasta de saída ainda não existe."))
             return
         try:
             if os.name == "nt":
@@ -1404,13 +1525,12 @@ def abrir_gui(cfg0: Config):
         """Janela: o que fazer com os videos ja editados. Roda na thread da janela."""
         res = {"acao": "cancelar", "sel": []}
         dlg = tk.Toplevel(root)
-        dlg.title("Vídeos já editados")
+        dlg.title(tr("Vídeos já editados"))
         dlg.geometry("640x480")
         dlg.transient(root)
         dlg.grab_set()
         ttk.Label(dlg, justify="left", padding=10,
-                  text=f"{len(nomes)} vídeo(s) desta pasta já foram editados antes\n"
-                       "(eles já existem na pasta de saída).\nO que você quer fazer com eles?").pack(anchor="w")
+                  text=tr("{p1} vídeo(s) desta pasta já foram editados antes\n(eles já existem na pasta de saída).\nO que você quer fazer com eles?", p1=len(nomes))).pack(anchor="w")
         quadro = ttk.Frame(dlg, padding=(10, 0))
         quadro.pack(fill="both", expand=True)
         barra = ttk.Scrollbar(quadro)
@@ -1421,23 +1541,22 @@ def abrir_gui(cfg0: Config):
         for n in nomes:
             lista.insert("end", n)
         ttk.Label(dlg, padding=(10, 6), wraplength=600, justify="left",
-                  text="Para refazer só alguns, selecione-os na lista (Ctrl ou Shift) e clique em "
-                       "\"Refazer selecionados\".").pack(anchor="w")
+                  text=tr("Para refazer só alguns, selecione-os na lista (Ctrl ou Shift) e clique em \"Refazer selecionados\".")).pack(anchor="w")
 
         def escolher(acao):
             sel = [nomes[i] for i in lista.curselection()]
             if acao == "selecionados" and not sel:
-                messagebox.showinfo("Moldurama", "Selecione na lista pelo menos um vídeo para refazer.")
+                messagebox.showinfo("Moldurama", tr("Selecione na lista pelo menos um vídeo para refazer."))
                 return
             res["acao"], res["sel"] = acao, sel
             dlg.destroy()
 
         bot = ttk.Frame(dlg, padding=10)
         bot.pack(fill="x")
-        ttk.Button(bot, text="Pular os já editados", command=lambda: escolher("pular")).pack(side="left")
-        ttk.Button(bot, text="Refazer todos", command=lambda: escolher("refazer")).pack(side="left", padx=6)
-        ttk.Button(bot, text="Refazer selecionados", command=lambda: escolher("selecionados")).pack(side="left")
-        ttk.Button(bot, text="Cancelar", command=lambda: escolher("cancelar")).pack(side="right")
+        ttk.Button(bot, text=tr("Pular os já editados"), command=lambda: escolher("pular")).pack(side="left")
+        ttk.Button(bot, text=tr("Refazer todos"), command=lambda: escolher("refazer")).pack(side="left", padx=6)
+        ttk.Button(bot, text=tr("Refazer selecionados"), command=lambda: escolher("selecionados")).pack(side="left")
+        ttk.Button(bot, text=tr("Cancelar"), command=lambda: escolher("cancelar")).pack(side="right")
         dlg.protocol("WM_DELETE_WINDOW", lambda: escolher("cancelar"))
         root.wait_window(dlg)
         return res["acao"], res["sel"]
@@ -1456,26 +1575,29 @@ def abrir_gui(cfg0: Config):
         passou = agora - e["t_msg"]
         dec = e["dec"] + passou
         if e["rest"] is None:
-            restante = "calculando..."
+            restante = tr("calculando...")
             previsao = ""
         else:
             rest = max(0.0, e["rest"] - passou)
             restante = "~" + _hms(rest)
-            previsao = "   |   Termina por volta de " + time.strftime("%H:%M", time.localtime(agora + rest))
-        lbl_tempo.configure(text=f"Decorrido: {_hms(dec)}   |   Restante: {restante}{previsao}"
-                                 f"   |   {e['frac'] * 100:.0f}% do lote")
+            previsao = tr("   |   Termina por volta de {p1}", p1=time.strftime("%H:%M", time.localtime(agora + rest)))
+        lbl_tempo.configure(text=tr("Decorrido: {p1}   |   Restante: {p2}{p3}   |   {p4}% do lote", p1=_hms(dec), p2=restante, p3=previsao, p4=format(e['frac'] * 100, '.0f')))
 
     def config_atual():
         try:
             limite = int(v_limite.get())
         except Exception:
             limite = LIMITE_MAXIMO
-        return Config(entrada=v_entrada.get().strip(), saida=v_saida.get().strip(),
-                     moldura=v_moldura.get().strip(), limite=max(1, min(LIMITE_MAXIMO, limite)),
+        pasta = origem_atual == "pasta"
+        return Config(entrada=v_entrada.get().strip() if pasta else caminhos_origem["pasta"][0],
+                     arquivo_entrada=None if pasta else v_entrada.get().strip(), saida=v_saida.get().strip(),
+                     moldura=v_moldura.get().strip(),
+                     limite=max(1, min(LIMITE_MAXIMO, limite)) if pasta and v_limitar.get() else None,
                      largura=RESOS.get(v_reso.get(), 1080), modo=MODOS.get(v_modo.get(), "auto"),
                      qualidade=QUALS.get(v_qual.get(), "alta"), legenda=bool(v_legenda.get()),
                      modelo=MODELOS.get(v_modelo.get(), "small"), gpu=bool(v_gpu.get()),
-                      subpastas=bool(v_sub.get()), existentes="perguntar",
+                     idioma_legenda=opcoes_legenda[v_idioma_legenda.get()],
+                      subpastas=pasta and bool(v_sub.get()), existentes="perguntar",
                       exportar_srt=bool(v_srt.get()), fonte_legenda=v_fonte.get(), cor_legenda=v_cor.get(),
                       posicao_legenda=v_posicao.get().lower(), ajustes=dict(ajustes),
                       legendas_editadas=dict(editadas), estilos_editados=dict(estilos_editados))
@@ -1494,7 +1616,7 @@ def abrir_gui(cfg0: Config):
         pb_geral["value"] = 0
         pb_video["value"] = 0
         estado_t.update(ativo=False, dec=0.0, rest=None, frac=0.0, t_msg=0.0)
-        lbl_tempo.configure(text="Preparando...")
+        lbl_tempo.configure(text=tr("Preparando..."))
 
         def trabalho():
             try:
@@ -1525,7 +1647,7 @@ def abrir_gui(cfg0: Config):
                 arquivo.unlink(missing_ok=True)
             return True
         except OSError as e:
-            messagebox.showerror("Ferramentas", str(e), parent=dlg)
+            messagebox.showerror(tr("Ferramentas"), str(e), parent=dlg)
             return False
 
     def abrir_ferramenta(titulo):
@@ -1536,10 +1658,117 @@ def abrir_gui(cfg0: Config):
         painel.pack(fill="both", expand=True)
         return dlg, painel
 
+    def abrir_verificador():
+        nonlocal verificador
+        if btn_ini.instate(("disabled",)) or any(isinstance(w, tk.Toplevel) for w in root.winfo_children()):
+            messagebox.showinfo("Moldurama", tr("Conclua o lote e feche as ferramentas antes de verificar atualizações."),
+                                parent=root)
+            return
+        dlg, painel = abrir_ferramenta(tr("Verificador de atualização"))
+        verificador = dlg
+        dlg.grab_set()
+        dlg.resizable(False, False)
+        ttk.Label(painel, text=tr("Versão instalada: {p1}", p1=VERSAO)).pack(anchor="w")
+        status = tk.StringVar(value=tr("Consultando o GitHub…"))
+        ttk.Label(painel, textvariable=status, wraplength=390, width=48).pack(anchor="w", pady=10)
+        barra = ttk.Progressbar(painel, mode="determinate", maximum=100)
+        barra.pack(fill="x", pady=(0, 10))
+        eventos = queue.Queue()
+        cancelar_update = threading.Event()
+        em_andamento = True
+
+        def fechar_verificador():
+            if em_andamento:
+                cancelar_update.set()
+                status.set(tr("Cancelando…"))
+                botao.state(["disabled"])
+            else:
+                dlg.destroy()
+
+        botao = ttk.Button(painel, text=tr("Cancelar"), command=fechar_verificador)
+        botao.pack(anchor="e")
+        dlg.protocol("WM_DELETE_WINDOW", fechar_verificador)
+
+        def tarefa():
+            arquivo = None
+            try:
+                release = atualizador.consultar(VERSAO)
+                if cancelar_update.is_set():
+                    raise atualizador.Cancelada
+                if release is None:
+                    eventos.put(("atual",))
+                elif os.name != "nt" or not getattr(sys, "frozen", False):
+                    eventos.put(("manual", release.versao))
+                else:
+                    eventos.put(("baixando", release.versao))
+                    destino = Path(sys.executable).resolve()
+                    arquivo = atualizador.baixar(
+                        release, destino.parent, cancelar_update,
+                        lambda recebidos, total: eventos.put(("progresso", 100 * recebidos / total)))
+                    if cancelar_update.is_set():
+                        raise atualizador.Cancelada
+                    eventos.put(("pronto", release, arquivo, destino))
+                    arquivo = None  # responsabilidade transferida para a interface
+            except atualizador.Cancelada:
+                eventos.put(("cancelado",))
+            except Exception as e:
+                eventos.put(("erro", str(e)))
+            finally:
+                if arquivo is not None:
+                    arquivo.unlink(missing_ok=True)
+
+        def mostrar_resultado(mensagem):
+            nonlocal em_andamento
+            em_andamento = False
+            status.set(mensagem)
+            botao.configure(text=tr("Fechar"))
+            botao.state(["!disabled"])
+
+        def acompanhar():
+            while True:
+                try:
+                    tipo, *dados = eventos.get_nowait()
+                except queue.Empty:
+                    break
+                if tipo == "pronto":
+                    release, arquivo, destino = dados
+                    if cancelar_update.is_set():
+                        arquivo.unlink(missing_ok=True)
+                        dlg.destroy()
+                        return
+                    try:
+                        atualizador.aplicar_windows(arquivo, destino, release.sha256, erro_atualizacao, os.getpid())
+                    except (OSError, ValueError) as e:
+                        arquivo.unlink(missing_ok=True)
+                        mostrar_resultado(tr("Não foi possível verificar ou atualizar: {p1}", p1=e))
+                    else:
+                        dlg.destroy()
+                        root.after_cancel(tarefa_ciclo)
+                        root.destroy()
+                    return
+                if tipo == "cancelado" or cancelar_update.is_set() and tipo in ("atual", "manual", "erro"):
+                    dlg.destroy()
+                    return
+                if tipo == "atual":
+                    mostrar_resultado(tr("Nenhuma atualização disponível."))
+                elif tipo == "manual":
+                    mostrar_resultado(tr("Versão {p1} disponível no GitHub. A atualização automática requer o executável do Windows.", p1=dados[0]))
+                elif tipo == "baixando" and not cancelar_update.is_set():
+                    status.set(tr("Baixando a versão {p1}. O Moldurama será reiniciado.", p1=dados[0]))
+                elif tipo == "progresso":
+                    barra["value"] = dados[0]
+                elif tipo == "erro":
+                    mostrar_resultado(tr("Não foi possível verificar ou atualizar: {p1}", p1=dados[0]))
+            if em_andamento:
+                dlg.after(100, acompanhar)
+
+        threading.Thread(target=tarefa, daemon=True).start()
+        dlg.after(100, acompanhar)
+
     def escolher_video():
-        p = filedialog.askopenfilename(parent=root, title="Escolher vídeo",
-                                       initialdir=v_entrada.get() or None,
-                                       filetypes=[("Vídeos", " ".join("*" + ext for ext in sorted(EXTENSOES)))])
+        p = filedialog.askopenfilename(parent=root, title=tr("Escolher vídeo"),
+                                       initialdir=str(pasta_da_origem()) if v_entrada.get() else None,
+                                       filetypes=[(tr("Vídeos"), " ".join("*" + ext for ext in sorted(EXTENSOES)))])
         return Path(p).resolve() if p else None
 
     def em_segundo_plano(dlg, botao, tarefa, entregar):
@@ -1573,7 +1802,7 @@ def abrir_gui(cfg0: Config):
         video = escolher_video()
         if video is None:
             return
-        dlg, painel = abrir_ferramenta("Prévia e enquadramento")
+        dlg, painel = abrir_ferramenta(tr("Prévia e enquadramento"))
         dlg.resizable(False, False)
         ttk.Label(painel, text=video.name).pack(anchor="w", pady=(0, 8))
         imagem = tk.Canvas(painel, width=216, height=384, background="#151922", highlightthickness=0)
@@ -1582,14 +1811,14 @@ def abrir_gui(cfg0: Config):
         controles = ttk.Frame(painel)
         controles.pack(side="left", fill="both", expand=True)
         valores = [tk.IntVar(value=v) for v in ajustes.get(str(video), (100, 0, 0))]
-        for rotulo, var, menor, maior in zip(("Zoom (%)", "Horizontal", "Vertical"),
+        for rotulo, var, menor, maior in zip((tr("Zoom (%)"), tr("Horizontal"), tr("Vertical")),
                                            valores, (100, -100, -100), (250, 100, 100)):
             linha = ttk.Frame(controles)
             linha.pack(fill="x", pady=4)
             ttk.Label(linha, text=rotulo, width=13).pack(side="left")
             ttk.Spinbox(linha, from_=menor, to=maior, textvariable=var, width=6).pack(side="left")
-        ttk.Label(controles, text="Arraste a imagem para ajustar a posição.", wraplength=230).pack(anchor="w", pady=8)
-        estado = tk.StringVar(value="Gere um clipe de até 5 segundos.")
+        ttk.Label(controles, text=tr("Arraste a imagem para ajustar a posição."), wraplength=230).pack(anchor="w", pady=8)
+        estado = tk.StringVar(value=tr("Gere um clipe de até 5 segundos."))
         ttk.Label(controles, textvariable=estado, wraplength=230).pack(anchor="w", pady=(0, 8))
         clipe = None
         ponto_drag = None
@@ -1601,7 +1830,7 @@ def abrir_gui(cfg0: Config):
                     raise ValueError
                 return zoom, x, y
             except (ValueError, tk.TclError):
-                messagebox.showerror(dlg.title(), "Use zoom de 100 a 250 e posição de -100 a 100.", parent=dlg)
+                messagebox.showerror(dlg.title(), tr("Use zoom de 100 a 250 e posição de -100 a 100."), parent=dlg)
                 return None
 
         def arrastar(evento):
@@ -1630,7 +1859,7 @@ def abrir_gui(cfg0: Config):
                 return
             cfg = replace(config_atual(), largura=540, qualidade="rapida", exportar_srt=False)
             cfg.ajustes[str(video)] = valores_atuais
-            estado.set("Preparando prévia…")
+            estado.set(tr("Preparando prévia…"))
 
             def tarefa():
                 pasta = Path(tempfile.mkdtemp(dir=pasta_previas.name))
@@ -1638,14 +1867,14 @@ def abrir_gui(cfg0: Config):
                 mold = preparar_moldura(Path(cfg.moldura).resolve(), cfg.largura, pasta, lambda _: None)
                 destino = pasta / "Previa-Moldurama.mp4"
                 ok, erro = processar_video(cfg, ff, caps, mold, None,
-                                           lambda: Transcritor(cfg.modelo, lambda _: None),
+                                           lambda: Transcritor(cfg.modelo, lambda _: None, cfg.idioma_legenda),
                                            video, destino, lambda _: None, None, None, duracao_previa=5)
                 if not ok:
                     raise RuntimeError(erro)
                 miniatura = pasta / "quadro.png"
                 r = _rodar([ff, "-y", "-i", str(destino), "-frames:v", "1", str(miniatura)])
                 if not r or not miniatura.is_file():
-                    raise RuntimeError("Não consegui extrair um quadro da prévia.")
+                    raise RuntimeError(tr("Não consegui extrair um quadro da prévia."))
                 return destino, miniatura
 
             def mostrar(resultado):
@@ -1656,7 +1885,7 @@ def abrir_gui(cfg0: Config):
                     imagem.foto = ImageTk.PhotoImage(mostra, master=dlg)
                 imagem.itemconfigure(quadro, image=imagem.foto)
                 reproduzir.state(["!disabled"])
-                estado.set("Prévia pronta. Atualize após mudar o enquadramento.")
+                estado.set(tr("Prévia pronta. Atualize após mudar o enquadramento."))
 
             em_segundo_plano(dlg, atualizar, tarefa, mostrar)
 
@@ -1679,79 +1908,93 @@ def abrir_gui(cfg0: Config):
         imagem.bind("<Button-1>", iniciar_arrasto)
         imagem.bind("<B1-Motion>", arrastar)
         imagem.bind("<ButtonRelease-1>", terminar_arrasto)
-        atualizar = ttk.Button(controles, text="Gerar / atualizar prévia", command=gerar)
+        atualizar = ttk.Button(controles, text=tr("Gerar / atualizar prévia"), command=gerar)
         atualizar.pack(fill="x", pady=3)
-        reproduzir = ttk.Button(controles, text="Reproduzir clipe", command=abrir_clipe, state="disabled")
+        reproduzir = ttk.Button(controles, text=tr("Reproduzir clipe"), command=abrir_clipe, state="disabled")
         reproduzir.pack(fill="x", pady=3)
-        ttk.Button(controles, text="Salvar ajuste deste vídeo", command=salvar).pack(fill="x", pady=3)
+        ttk.Button(controles, text=tr("Salvar ajuste deste vídeo"), command=salvar).pack(fill="x", pady=3)
         gerar()
 
     def gerenciar_presets():
-        dlg, painel = abrir_ferramenta("Presets")
-        ttk.Label(painel, text="Nome do preset").pack(anchor="w")
+        dlg, painel = abrir_ferramenta(tr("Presets"))
+        ttk.Label(painel, text=tr("Nome do preset")).pack(anchor="w")
         nome = tk.StringVar()
         selecao = ttk.Combobox(painel, textvariable=nome, values=list(sorted(presets)), width=32)
         selecao.pack(fill="x", pady=6)
         selecao.focus_set()
         campos = {"moldura": v_moldura, "modo": v_modo, "qualidade": v_qual, "resolucao": v_reso,
                   "legenda": v_legenda, "modelo": v_modelo, "fonte": v_fonte, "cor": v_cor,
-                  "posicao": v_posicao, "srt": v_srt, "gpu": v_gpu, "subpastas": v_sub}
+                  "posicao": v_posicao, "srt": v_srt, "gpu": v_gpu, "subpastas": v_sub,
+                  "idioma_legenda": v_idioma_legenda}
+        escolhas = {**opcoes_traduzidas, "idioma_legenda": opcoes_legenda}
 
         def salvar():
             chave = nome.get().strip()
             if not chave:
                 return
-            if chave in presets and not messagebox.askyesno("Presets", "Substituir este preset?", parent=dlg):
+            if chave in presets and not messagebox.askyesno(tr("Presets"), tr("Substituir este preset?"), parent=dlg):
                 return
-            presets[chave] = {k: var.get() for k, var in campos.items()}
+            presets[chave] = {k: escolhas[k][var.get()] if k in escolhas else var.get()
+                              for k, var in campos.items()}
             if salvar_ferramentas(dlg):
                 selecao.configure(values=list(sorted(presets)))
-                escreve(f"Preset salvo: {chave}")
+                escreve(tr("Preset salvo: {p1}", p1=chave))
 
         def carregar():
             chave = nome.get().strip()
             if chave not in presets:
-                messagebox.showinfo("Presets", "Selecione um preset salvo.", parent=dlg)
+                messagebox.showinfo(tr("Presets"), tr("Selecione um preset salvo."), parent=dlg)
                 return
             for k, valor in presets[chave].items():
                 if k in campos:
+                    if k in escolhas:
+                        codigo = opcoes_originais.get(k, {}).get(valor, valor)
+                        valor = nome_opcao(escolhas[k], codigo)
                     campos[k].set(valor)
             dlg.destroy()
 
-        ttk.Button(painel, text="Salvar configurações atuais", command=salvar).pack(fill="x", pady=3)
-        ttk.Button(painel, text="Carregar preset", command=carregar).pack(fill="x", pady=3)
+        ttk.Button(painel, text=tr("Salvar configurações atuais"), command=salvar).pack(fill="x", pady=3)
+        ttk.Button(painel, text=tr("Carregar preset"), command=carregar).pack(fill="x", pady=3)
 
     def editar_legendas():
         video = escolher_video()
         if video is None:
             return
-        dlg, painel = abrir_ferramenta("Editor de legendas")
+        dlg, painel = abrir_ferramenta(tr("Editor de legendas"))
         dlg.minsize(580, 390)
         ttk.Label(painel, text=video.name).pack(anchor="w")
-        ttk.Label(painel, text="Edite os textos e os tempos no formato SRT (hh:mm:ss,mmm).").pack(anchor="w", pady=(4, 8))
+        ttk.Label(painel, text=tr("Edite os textos e os tempos no formato SRT (hh:mm:ss,mmm).")).pack(anchor="w", pady=(4, 8))
         estilo_legenda = ttk.Frame(painel)
         estilo_legenda.pack(fill="x", pady=(0, 8))
         estilo_video = estilos_editados.get(str(video), {})
-        fonte = tk.StringVar(value=estilo_video.get("fonte_legenda", v_fonte.get()))
+        fontes = {tr("Automática"): "Automática", **{f: f for f in ("Arial", "Segoe UI", "Verdana", "Tahoma")}}
+        posicoes = {tr("Superior"): "superior", tr("Central"): "central", tr("Inferior"): "inferior"}
+        fonte = tk.StringVar(value=nome_opcao(fontes, estilo_video.get("fonte_legenda", v_fonte.get())))
         cor = tk.StringVar(value=estilo_video.get("cor_legenda", v_cor.get()))
-        pos = tk.StringVar(value=estilo_video.get("posicao_legenda", v_posicao.get()).capitalize())
-        ttk.Label(estilo_legenda, text="Fonte").pack(side="left")
+        pos = tk.StringVar(value=nome_opcao(posicoes, estilo_video.get("posicao_legenda", v_posicao.get().lower())))
+        ttk.Label(estilo_legenda, text=tr("Fonte")).pack(side="left")
         ttk.Combobox(estilo_legenda, textvariable=fonte, state="readonly", width=13,
-                     values=("Automática", "Arial", "Segoe UI", "Verdana", "Tahoma")).pack(side="left", padx=6)
-        ttk.Label(estilo_legenda, text="Posição").pack(side="left", padx=(6, 0))
+                     values=list(fontes)).pack(side="left", padx=6)
+        ttk.Label(estilo_legenda, text=tr("Posição")).pack(side="left", padx=(6, 0))
         ttk.Combobox(estilo_legenda, textvariable=pos, state="readonly", width=10,
-                     values=("Superior", "Central", "Inferior")).pack(side="left", padx=6)
+                     values=list(posicoes)).pack(side="left", padx=6)
 
         def escolher_cor():
-            _, valor = colorchooser.askcolor(cor.get(), parent=dlg, title="Cor da legenda")
+            _, valor = colorchooser.askcolor(cor.get(), parent=dlg, title=tr("Cor da legenda"))
             if valor:
                 cor.set(valor)
 
-        ttk.Button(estilo_legenda, text="Cor…", command=escolher_cor).pack(side="left")
+        ttk.Button(estilo_legenda, text=tr("Cor…"), command=escolher_cor).pack(side="left")
         ttk.Label(estilo_legenda, textvariable=cor).pack(side="left", padx=6)
         usar_no_lote = tk.BooleanVar()
-        ttk.Checkbutton(painel, text="Usar este estilo como padrão do lote",
+        ttk.Checkbutton(painel, text=tr("Usar este estilo como padrão do lote"),
                         variable=usar_no_lote).pack(anchor="w", pady=(0, 8))
+        idioma_editor = tk.StringVar(value=v_idioma_legenda.get())
+        linha_idioma = ttk.Frame(painel)
+        linha_idioma.pack(fill="x", pady=(0, 8))
+        ttk.Label(linha_idioma, text=tr("Idioma do áudio:")).pack(side="left", padx=(0, 8))
+        ttk.Combobox(linha_idioma, textvariable=idioma_editor, values=list(opcoes_legenda),
+                     state="readonly").pack(side="left", fill="x", expand=True)
         acoes = ttk.Frame(painel)
         acoes.pack(side="bottom", fill="x", pady=(8, 0))
         editor = tk.Text(painel, width=72, height=17, undo=True, wrap="word", font=("Consolas", 10))
@@ -1759,8 +2002,7 @@ def abrir_gui(cfg0: Config):
                          foreground=estilo.lookup("TLabel", "foreground") or "#222222",
                          insertbackground=estilo.lookup("TLabel", "foreground") or "#222222")
         editor.pack(fill="both", expand=True)
-        srt = next((video.with_suffix(s) for s in (".srt", ".pt.srt", ".pt-BR.srt")
-                    if video.with_suffix(s).is_file()), None)
+        srt = buscar_srt(video, opcoes_legenda[idioma_editor.get()])
         try:
             inicial = editadas.get(str(video))
             if inicial is None and srt:
@@ -1774,18 +2016,20 @@ def abrir_gui(cfg0: Config):
         def transcrever():
             atual = editor.get("1.0", "end-1c")
             if ler_blocos_srt(atual) and not messagebox.askyesno(
-                    dlg.title(), "Substituir o conteúdo do editor pela transcrição?", parent=dlg):
+                    dlg.title(), tr("Substituir o conteúdo do editor pela transcrição?"), parent=dlg):
                 return
             cfg = config_atual()
+            idioma_escolhido = opcoes_legenda[idioma_editor.get()]
 
             def tarefa():
                 ff, _ = escolher_ffmpeg(False)
                 info = sondar(ff, video)
                 if not info.tem_audio:
-                    raise ValueError("Este vídeo não tem faixa de áudio.")
+                    raise ValueError(tr("Este vídeo não tem faixa de áudio."))
                 with tempfile.TemporaryDirectory(prefix="moldurama_srt_") as pasta:
                     mold = preparar_moldura(Path(cfg.moldura).resolve(), cfg.largura, Path(pasta), lambda _: None)
-                    palavras = Transcritor(cfg.modelo, lambda _: None).transcrever(video)
+                    palavras = Transcritor(cfg.modelo, lambda _: None, idioma_escolhido).transcrever(
+                        video, idioma_escolhido)
                 return escrever_srt(blocos_legenda(palavras, mold))
 
             def mostrar(texto):
@@ -1797,31 +2041,31 @@ def abrir_gui(cfg0: Config):
         def salvar():
             bruto = editor.get("1.0", "end-1c").strip()
             if bruto and len(ler_blocos_srt(bruto)) != len(re.split(r"\n\s*\n", bruto)):
-                messagebox.showwarning(dlg.title(), "Revise os tempos e o texto de cada bloco SRT.", parent=dlg)
+                messagebox.showwarning(dlg.title(), tr("Revise os tempos e o texto de cada bloco SRT."), parent=dlg)
                 return
             editadas[str(video)] = bruto
-            estilos_editados[str(video)] = {"fonte_legenda": fonte.get(), "cor_legenda": cor.get(),
-                                           "posicao_legenda": pos.get().lower()}
+            estilos_editados[str(video)] = {"fonte_legenda": fontes[fonte.get()], "cor_legenda": cor.get(),
+                                           "posicao_legenda": posicoes[pos.get()]}
             if salvar_ferramentas(dlg):
                 v_legenda.set(True)
                 if usar_no_lote.get():
-                    v_fonte.set(fonte.get())
+                    v_fonte.set(fontes[fonte.get()])
                     v_cor.set(cor.get())
-                    v_posicao.set(pos.get())
+                    v_posicao.set(posicoes[pos.get()])
                 dlg.destroy()
 
-        bot_transcrever = ttk.Button(acoes, text="Gerar transcrição", command=transcrever)
+        bot_transcrever = ttk.Button(acoes, text=tr("Gerar transcrição"), command=transcrever)
         bot_transcrever.pack(side="left")
-        ttk.Button(acoes, text="Salvar e aplicar", command=salvar).pack(side="right")
+        ttk.Button(acoes, text=tr("Salvar e aplicar"), command=salvar).pack(side="right")
 
     def mostrar_fila():
-        dlg, painel = abrir_ferramenta("Fila de vídeos")
+        dlg, painel = abrir_ferramenta(tr("Fila de vídeos"))
         dlg.geometry("720x400")
         rodape = ttk.Frame(painel)
         rodape.pack(side="bottom", fill="x", pady=(8, 0))
         tabela = ttk.Treeview(painel, columns=("estado",), show="tree headings", selectmode="browse")
-        tabela.heading("#0", text="Vídeo")
-        tabela.heading("estado", text="Status")
+        tabela.heading("#0", text=tr("Vídeo"))
+        tabela.heading("estado", text=tr("Status"))
         tabela.column("estado", width=125, stretch=False)
         barra = ttk.Scrollbar(painel, command=tabela.yview)
         barra.pack(side="right", fill="y")
@@ -1834,11 +2078,14 @@ def abrir_gui(cfg0: Config):
                 return
             for caminho in ids.keys() - historico_fila.keys():
                 tabela.delete(ids.pop(caminho))
+            estados = {"Pendente": tr("Pendente"), "Pulado": tr("Pulado"), "Processando": tr("Processando"),
+                       "Concluído": tr("Concluído"), "Cancelado": tr("Cancelado"), "Falhou": tr("Falhou")}
             for caminho, (estado, _) in historico_fila.items():
+                rotulo = estados[estado]
                 if caminho not in ids:
-                    ids[caminho] = tabela.insert("", "end", text=caminho, values=(estado,))
-                elif tabela.set(ids[caminho], "estado") != estado:
-                    tabela.set(ids[caminho], "estado", estado)
+                    ids[caminho] = tabela.insert("", "end", text=caminho, values=(rotulo,))
+                elif tabela.set(ids[caminho], "estado") != rotulo:
+                    tabela.set(ids[caminho], "estado", rotulo)
             disponivel = not btn_ini.instate(("disabled",)) and any(
                 estado == "Falhou" for estado, _ in historico_fila.values())
             tentar.state(["!disabled" if disponivel else "disabled"])
@@ -1848,7 +2095,7 @@ def abrir_gui(cfg0: Config):
             item = tabela.identify_row(evento.y)
             for caminho, iid in ids.items():
                 if iid == item and historico_fila[caminho][1]:
-                    messagebox.showinfo("Detalhe do vídeo", historico_fila[caminho][1], parent=dlg)
+                    messagebox.showinfo(tr("Detalhe do vídeo"), historico_fila[caminho][1], parent=dlg)
                     break
 
         def repetir():
@@ -1856,28 +2103,29 @@ def abrir_gui(cfg0: Config):
             if ultima_config is not None and falhas:
                 iniciar(replace(ultima_config, somente_videos=falhas, existentes="refazer"))
 
-        tentar = ttk.Button(rodape, text="Tentar novamente só as falhas", command=repetir)
+        tentar = ttk.Button(rodape, text=tr("Tentar novamente só as falhas"), command=repetir)
         tentar.pack(side="left")
         tabela.bind("<Double-1>", detalhe)
         atualizar()
 
-    menu_ferramentas.add_command(label="Prévia e ajuste de posição e zoom…", command=previa_ajustes)
-    menu_ferramentas.add_command(label="Presets…", command=gerenciar_presets)
-    menu_ferramentas.add_command(label="Editor de legendas…", command=editar_legendas)
-    menu_ferramentas.add_command(label="Fila de vídeos…", command=mostrar_fila)
+    menu_ferramentas.add_command(label=tr("Prévia e ajuste de posição e zoom…"), command=previa_ajustes)
+    menu_ferramentas.add_command(label=tr("Presets…"), command=gerenciar_presets)
+    menu_ferramentas.add_command(label=tr("Editor de legendas…"), command=editar_legendas)
+    menu_ferramentas.add_command(label=tr("Fila de vídeos…"), command=mostrar_fila)
     menu_ferramentas.add_separator()
-    menu_ferramentas.add_checkbutton(label="Exportar também em SRT", variable=v_srt)
+    menu_ferramentas.add_checkbutton(label=tr("Exportar também em SRT"), variable=v_srt)
 
     def parar():
         cancel.set()
         btn_par.configure(state="disabled")
-        escreve("Parando... o vídeo em andamento será descartado; os que já ficaram prontos continuam salvos.")
+        escreve(tr("Parando... o vídeo em andamento será descartado; os que já ficaram prontos continuam salvos."))
 
     def fim_execucao():
         btn_ini.configure(state="normal")
         btn_par.configure(state="disabled")
 
     def ciclo():
+        nonlocal tarefa_ciclo
         try:
             while True:
                 item = fila.get_nowait()
@@ -1890,8 +2138,8 @@ def abrir_gui(cfg0: Config):
                 elif tipo == "geral":
                     _, feitos, total, nome = item
                     pb_geral["value"] = 100.0 * feitos / max(1, total)
-                    lbl_geral.configure(text=f"Vídeo {min(feitos + 1, total)} de {total}: {nome}" if nome
-                                        else f"{feitos} de {total} vídeos processados")
+                    lbl_geral.configure(text=tr("Vídeo {p1} de {p2}: {p3}", p1=min(feitos + 1, total), p2=total, p3=nome) if nome
+                                        else tr("{p1} de {p2} vídeos processados", p1=feitos, p2=total))
                 elif tipo == "video":
                     pb_video["value"] = 100.0 * item[1]
                 elif tipo == "tempo":
@@ -1905,51 +2153,94 @@ def abrir_gui(cfg0: Config):
                 elif tipo == "fim":
                     r: Resumo = item[1]
                     estado_t["ativo"] = False
-                    lbl_tempo.configure(text=(f"Tempo total: {_hms(r.segundos)}" if r.segundos else ""))
+                    lbl_tempo.configure(text=(tr("Tempo total: {p1}", p1=_hms(r.segundos)) if r.segundos else ""))
                     fim_execucao()
                     pb_video["value"] = 0
-                    msg = f"Concluídos: {r.ok}\nFalhas: {len(r.falhas)}\nPulados (já editados): {r.puladas}"
+                    msg = tr("Concluídos: {p1}\nFalhas: {p2}\nPulados (já editados): {p3}", p1=r.ok, p2=len(r.falhas), p3=r.puladas)
                     if r.restantes:
-                        msg += f"\nAinda faltam {r.restantes} vídeos - clique em Iniciar de novo para o próximo lote."
+                        msg += tr("\nAinda faltam {p1} vídeos - clique em Iniciar de novo para o próximo lote.", p1=r.restantes)
                     if r.cancelado:
-                        msg = "Cancelado.\n" + msg
+                        msg = tr("Cancelado.\n") + msg
                     messagebox.showinfo("Moldurama", msg)
                     try:
                         if registrar_lote_para_instagram(pasta_config, r):
-                            webbrowser.open(f"https://www.instagram.com/{INSTAGRAM_AUTOR}/", new=2)
+                            webbrowser.open(URL_INSTAGRAM, new=2)
                     except (OSError, sqlite3.Error, webbrowser.Error) as e:
                         escreve(f"Instagram: {e}")
                 elif tipo == "erro":
                     estado_t["ativo"] = False
                     fim_execucao()
-                    escreve("ERRO: " + item[1])
+                    escreve(tr("ERRO: ") + item[1])
                     messagebox.showerror("Moldurama", item[1])
         except queue.Empty:
             pass
         except Exception as e:  # nunca deixa a janela parar de atualizar
             try:
-                escreve(f"(erro interno na janela: {e})")
+                escreve(tr("(erro interno na janela: {p1})", p1=e))
             except Exception:
                 pass
         try:
             atualiza_tempo()
         finally:
-            root.after(150, ciclo)
+            tarefa_ciclo = root.after(150, ciclo)
 
     def fechar():
+        if verificador is not None and verificador.winfo_exists():
+            verificador.focus_set()
+            return
         if btn_ini["state"] == "disabled":
-            if not messagebox.askyesno("Moldurama", "Ainda está processando. Parar e sair?"):
+            if not messagebox.askyesno("Moldurama", tr("Ainda está processando. Parar e sair?")):
                 return
             cancel.set()
+        root.after_cancel(tarefa_ciclo)
         root.destroy()
 
+    def mudar_idioma(codigo):
+        nonlocal config_proxima
+        if codigo == idiomas.idioma_atual:
+            return
+        if btn_ini.instate(("disabled",)) or any(isinstance(w, tk.Toplevel) for w in root.winfo_children()):
+            messagebox.showinfo("Moldurama", tr("Conclua o lote e feche as ferramentas antes de mudar o idioma."),
+                                parent=root)
+            return
+        try:
+            idiomas.salvar_preferencia("idioma-interface.txt", codigo)
+        except OSError as e:
+            messagebox.showerror("Moldurama", str(e), parent=root)
+            return
+        config_proxima = config_atual()
+        idiomas.alterar_idioma(codigo)
+        root.after_cancel(tarefa_ciclo)
+        root.destroy()
+
+    for codigo, nome in idiomas.IDIOMAS_INTERFACE.items():
+        menu_idioma.add_command(label=nome, command=lambda c=codigo: mudar_idioma(c))
     btn_ini.configure(command=iniciar)
     btn_par.configure(command=parar)
     btn_abrir.configure(command=abrir_saida)
     root.protocol("WM_DELETE_WINDOW", fechar)
-    escreve(f"Moldurama {VERSAO}. Escolha as pastas e clique em Iniciar.")
-    root.after(150, ciclo)
+    escreve(tr("Moldurama {p1}. Escolha as pastas e clique em Iniciar.", p1=VERSAO))
+    try:
+        detalhe_update = erro_atualizacao.read_text(encoding="utf-8")
+        erro_atualizacao.unlink()
+    except (OSError, UnicodeError):
+        pass
+    else:
+        mensagem_update = tr("Não foi possível aplicar a atualização: {p1}", p1=detalhe_update)
+        root.after_idle(lambda: messagebox.showwarning("Moldurama", mensagem_update, parent=root))
+    caminho_pronto = Path(os.environ.pop("MOLDURAMA_UPDATE_READY", ""))
+    if (getattr(sys, "frozen", False) and caminho_pronto.parent == Path(sys.executable).resolve().parent
+            and re.fullmatch(r"\.moldurama-[a-zA-Z0-9_]+\.update\.pronto", caminho_pronto.name)):
+        def confirmar_abertura():
+            try:
+                with caminho_pronto.open("x"):
+                    pass
+            except OSError:
+                pass
+        root.after_idle(confirmar_abertura)
+    tarefa_ciclo = root.after(150, ciclo)
     root.mainloop()
+    return config_proxima
 
 
 # --------------------------------------------------------------------------
@@ -1962,13 +2253,13 @@ def _perguntar(texto: str, padrao: str) -> str:
 
 def decidir_texto(nomes: List[str]):
     """Pergunta no terminal o que fazer com os videos ja editados."""
-    print(f"\n{len(nomes)} video(s) ja foram editados antes:")
+    print(tr("\n{p1} video(s) ja foram editados antes:", p1=len(nomes)))
     for n in nomes[:15]:
         print("  -", n)
     if len(nomes) > 15:
-        print(f"  ... e mais {len(nomes) - 15}")
+        print(tr("  ... e mais {p1}", p1=len(nomes) - 15))
     while True:
-        r = input("O que fazer? [P]ular os ja editados / [R]efazer todos / [C]ancelar: ").strip().lower()
+        r = input(tr("O que fazer? [P]ular os ja editados / [R]efazer todos / [C]ancelar: ")).strip().lower()
         if r[:1] == "p":
             return "pular", []
         if r[:1] == "r":
@@ -1978,10 +2269,10 @@ def decidir_texto(nomes: List[str]):
 
 
 def modo_texto(cfg: Config):
-    print("Moldurama - modo texto (a janela grafica nao esta disponivel neste computador)")
-    cfg.entrada = _perguntar("Pasta dos videos", cfg.entrada).strip('"')
-    cfg.limite = int(_perguntar("Quantos videos nesta execucao (max 500)", str(cfg.limite)))
-    cfg.legenda = _perguntar("Adicionar legenda em portugues? (s/n)", "n").lower().startswith("s")
+    print(tr("Moldurama - modo texto (a janela grafica nao esta disponivel neste computador)"))
+    cfg.entrada = _perguntar(tr("Pasta dos videos"), cfg.entrada).strip('"')
+    cfg.limite = int(_perguntar(tr("Quantos videos nesta execucao (max 500)"), str(cfg.limite)))
+    cfg.legenda = _perguntar(tr("Adicionar legendas? Digite 1 para sim ou 0 para não."), "0").strip() == "1"
     return cfg
 
 
@@ -1993,41 +2284,53 @@ def main(argv: Optional[List[str]] = None) -> int:
             pass
 
     argv = list(sys.argv[1:] if argv is None else argv)
+    preliminar = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    preliminar.add_argument("--idioma-interface")
+    idioma_cli, demais_args = preliminar.parse_known_args(argv)
+    idiomas.alterar_idioma(idioma_cli.idioma_interface or idiomas.ler_preferencia("idioma-interface.txt", "pt"))
     p = argparse.ArgumentParser(
         prog="moldura_videos.py", add_help=False,
-        description="Coloca videos dentro de uma moldura (Shorts 9:16), em lote, sem perder qualidade.")
-    p.add_argument("-h", "--ajuda", "--help", action="help", help="mostra esta ajuda")
-    p.add_argument("-e", "--entrada", help=f"pasta dos videos (padrao: {PASTA_PADRAO})")
-    p.add_argument("-s", "--saida", help=f"pasta de saida (padrao: <entrada>\\{NOME_PASTA_SAIDA})")
-    p.add_argument("-m", "--moldura", help="imagem PNG da moldura (padrao: moldura.png ao lado do programa)")
-    p.add_argument("-n", "--limite", type=int, default=LIMITE_MAXIMO, help="maximo de videos por execucao (ate 500)")
+        description=tr("Coloca videos dentro de uma moldura (Shorts 9:16), em lote, sem perder qualidade."))
+    p.add_argument("-h", "--ajuda", "--help", action="help", help=tr("mostra esta ajuda"))
+    origem_cli = p.add_mutually_exclusive_group()
+    origem_cli.add_argument("-e", "--entrada", help=tr("pasta dos videos (padrao: {p1})", p1=PASTA_PADRAO))
+    origem_cli.add_argument("--arquivo", help=tr("processa somente o arquivo de vídeo indicado"))
+    p.add_argument("-s", "--saida", help=tr("pasta de saida (padrao: <entrada>\\{p1})", p1=NOME_PASTA_SAIDA))
+    p.add_argument("-m", "--moldura", help=tr("imagem PNG da moldura (padrao: moldura.png ao lado do programa)"))
+    alcance_cli = p.add_mutually_exclusive_group()
+    alcance_cli.add_argument("-n", "--limite", type=int, default=LIMITE_MAXIMO,
+                             help=tr("maximo de videos por execucao (ate 500)"))
+    alcance_cli.add_argument("--lote-completo", action="store_true", help=tr("processa a pasta inteira sem limite"))
     p.add_argument("--modo", choices=["auto", "preencher", "ajustar"], default="auto",
-                   help="auto = videos em pe preenchem a janela e videos deitados aparecem inteiros; "
-                        "preencher = sempre ocupa toda a janela (corta as bordas); "
-                        "ajustar = sempre mostra o video inteiro com fundo desfocado")
+                   help=tr("auto = videos em pe preenchem a janela e videos deitados aparecem inteiros; preencher = sempre ocupa toda a janela (corta as bordas); ajustar = sempre mostra o video inteiro com fundo desfocado"))
     p.add_argument("--qualidade", choices=list(QUALIDADES), default="alta")
     p.add_argument("--resolucao", type=int, choices=[1080, 1440, 2160], default=1080,
-                   help="largura final: 1080 (1080x1920), 1440 ou 2160 (4K)")
-    p.add_argument("-l", "--legenda", action="store_true", help="adiciona legenda automatica em portugues (BR)")
+                   help=tr("largura final: 1080 (1080x1920), 1440 ou 2160 (4K)"))
+    p._optionals.title = tr("Opções")
+    p.add_argument("-l", "--legenda", action="store_true", help=tr("adiciona legendas automaticamente"))
+    p.add_argument("--idioma-interface", choices=idiomas.IDIOMAS_INTERFACE,
+                   help=tr("idioma da interface do programa"))
+    p.add_argument("--idioma-legenda", default="auto", choices=("auto", *idiomas.idiomas_legenda()),
+                   help=tr("idioma falado no áudio; auto detecta automaticamente"))
+    p.add_argument("--exportar-srt", action="store_true", help=tr("exporta um arquivo de legenda SRT"))
     p.add_argument("--modelo", default="small", choices=["tiny", "base", "small", "medium", "large-v3"],
-                   help="modelo do Whisper para a legenda (small = equilibrado)")
-    p.add_argument("--gpu", action="store_true", help="tenta usar a placa de video para codificar")
-    p.add_argument("--subpastas", action="store_true", help="inclui videos das subpastas")
+                   help=tr("modelo do Whisper para a legenda (small = equilibrado)"))
+    p.add_argument("--gpu", action="store_true", help=tr("tenta usar a placa de video para codificar"))
+    p.add_argument("--subpastas", action="store_true", help=tr("inclui videos das subpastas"))
     p.add_argument("--existentes", choices=["perguntar", "pular", "refazer"], default="perguntar",
-                   help="o que fazer com videos ja editados (que ja existem na saida): perguntar (padrao), "
-                        "pular ou refazer")
-    p.add_argument("--sobrescrever", action="store_true", help="o mesmo que --existentes refazer")
-    p.add_argument("--sem-janela", action="store_true", help="nao abrir a janela grafica")
+                   help=tr("o que fazer com videos ja editados (que ja existem na saida): perguntar (padrao), pular ou refazer"))
+    p.add_argument("--sobrescrever", action="store_true", help=tr("o mesmo que --existentes refazer"))
+    p.add_argument("--sem-janela", action="store_true", help=tr("nao abrir a janela grafica"))
     args = p.parse_args(argv)
 
-    cfg = Config(entrada=args.entrada or PASTA_PADRAO, saida=args.saida or "",
+    cfg = Config(entrada=args.entrada or PASTA_PADRAO, arquivo_entrada=args.arquivo, saida=args.saida or "",
                  moldura=args.moldura or str(AQUI / "moldura.png"),
-                 limite=max(1, min(LIMITE_MAXIMO, args.limite)), largura=args.resolucao,
+                 limite=None if args.lote_completo else max(1, min(LIMITE_MAXIMO, args.limite)), largura=args.resolucao,
                  modo=args.modo, qualidade=args.qualidade, legenda=args.legenda, modelo=args.modelo,
                  gpu=args.gpu, subpastas=args.subpastas, sobrescrever=args.sobrescrever,
-                 existentes=args.existentes)
+                 existentes=args.existentes, idioma_legenda=args.idioma_legenda, exportar_srt=args.exportar_srt)
 
-    if not argv:  # sem argumentos: janela
+    if not demais_args:  # sem argumentos de processamento: janela
         if not Path(cfg.entrada).is_dir():
             cfg.entrada = str(Path.home())
         cfg.saida = str(Path(cfg.entrada) / NOME_PASTA_SAIDA)
@@ -2036,7 +2339,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ImportError:
             cfg = modo_texto(cfg)
         else:
-            abrir_gui(cfg)
+            cfg.limite = None
+            while cfg is not None:
+                cfg = abrir_gui(cfg)
             return 0
 
     cancel = threading.Event()
@@ -2045,10 +2350,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         r = rodar_lote(cfg, log=print, cancel=cancel, decidir=decidir_texto if interativo else None)
     except KeyboardInterrupt:
         cancel.set()
-        print("\nInterrompido. O que ja ficou pronto foi mantido; rode de novo para continuar.")
+        print(tr("\nInterrompido. O que ja ficou pronto foi mantido; rode de novo para continuar."))
         return 130
     except (ValueError, RuntimeError, FileNotFoundError) as e:  # ErroFatal herda de RuntimeError
-        print(f"ERRO: {e}")
+        print(tr("ERRO: {p1}", p1=e))
         return 2
     return 0 if not r.falhas else 1
 

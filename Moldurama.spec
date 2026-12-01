@@ -10,6 +10,7 @@ analysis = Analysis(
         (str(root / "moldura.png"), "."),
         (str(root / "moldurama.ico"), "."),
         (str(root / "temas"), "temas"),
+        (str(root / "idiomas"), "idiomas"),
         (str(root / "LICENSE"), "."),
         (str(root / "TERCEIROS.md"), "."),
         *collect_data_files("faster_whisper"),

@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe"><strong>Baixar para Windows 64 bits</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/rzsniq/moldurama/releases/tag/v1.0">Release 1.0</a>
+  <a href="https://github.com/rzsniq/moldurama/releases/tag/v1.1">Release 1.1</a>
   &nbsp;·&nbsp;
   <a href="LICENSE">Licença MIT</a>
 </p>
@@ -22,7 +22,7 @@
 
 ## Do enquadramento à exportação
 
-Escolha uma pasta com vídeos, aplique uma moldura PNG e exporte até **500 vídeos por lote**. Use a moldura de exemplo ou carregue uma própria com uma área transparente. O Moldurama exporta MP4 vertical em **1080 × 1920**, **1440 × 2560** ou **2160 × 3840**.
+Escolha **Um vídeo** para exportar um arquivo ou **Pasta inteira** para processar o lote completo. Se quiser um lote menor, marque **Limitar vídeos por execução**. Use a moldura de exemplo ou carregue uma própria com uma área transparente. O Moldurama exporta MP4 vertical em **1080 × 1920**, **1440 × 2560** ou **2160 × 3840**.
 
 <table>
   <tr>
@@ -43,7 +43,8 @@ Escolha uma pasta com vídeos, aplique uma moldura PNG e exporte até **500 víd
   </tr>
 </table>
 
-- **Legendas** — gere uma transcrição em português do Brasil, revise o texto e os tempos, ajuste fonte, cor e posição, ou salve um arquivo SRT separado.
+- **Legendas** — deixe o Whisper detectar o idioma falado ou selecione um dos 100 idiomas disponíveis. Revise o texto e os tempos, ajuste fonte, cor e posição, ou salve um arquivo SRT separado.
+- **Interface multilíngue** — troque o idioma no topo da janela, com 13 opções baseadas nos grupos da tabela de usuários conectados do OBDILCI, incluindo alemão, japonês e indonésio. [Resultados do OBDILCI, julho de 2025](https://www.obdilci.org/projects/main/)
 - **Presets** — salve as configurações de moldura, enquadramento e legenda para reutilizar em outros lotes.
 - **Nove temas** — personalize a interface e o log. No Windows 11, o tema também colore a barra de título.
 
@@ -99,10 +100,12 @@ Veja os nove temas durante um lote de demonstração. Clique em uma imagem para 
 ## Comece em três passos
 
 1. [Baixe o executável para Windows 64 bits](https://github.com/rzsniq/moldurama/releases/latest/download/Moldurama-Windows-x64.exe) e abra com dois cliques. Ele já inclui Python e FFmpeg.
-2. Escolha a pasta de entrada e a moldura. Abra **Ferramentas** para conferir uma prévia, se quiser.
+2. Escolha **Um vídeo** ou **Pasta inteira**, selecione a origem e escolha a moldura. Abra **Ferramentas** para conferir uma prévia, se quiser.
 3. Clique em **Iniciar**. Por padrão, os MP4 ficam na subpasta **COM MOLDURA**.
 
-O modelo Whisper é baixado na primeira vez que você gera legendas. A transcrição roda no seu computador. Depois do resumo de cada terceiro lote concluído com exportações, o app abre o Instagram do autor no navegador padrão.
+O modelo Whisper é baixado na primeira vez que você gera legendas. A transcrição roda no seu computador e gera legendas no idioma falado. Depois do resumo de cada terceiro lote concluído com exportações, o app abre o Instagram do autor no navegador padrão.
+
+Clique em **Versão**, no rodapé, para consultar as releases do GitHub. Quando houver uma versão estável mais nova, o executável do Windows baixa, verifica e instala a atualização antes de reiniciar. O link **@116matheus** abre o Instagram do autor.
 
 ## Rodar pelo código-fonte
 
@@ -113,7 +116,7 @@ python -m pip install -r requirements.txt
 python moldura_videos.py
 ```
 
-Na linha de comando, use `python moldura_videos.py --ajuda` para ver as opções.
+Na linha de comando, use `--arquivo` para selecionar um vídeo, `--entrada` com `--lote-completo` para processar uma pasta inteira, ou `--ajuda` para ver as opções.
 
 <details>
 <summary>Gerar o executável para Windows</summary>
